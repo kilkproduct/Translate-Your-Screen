@@ -31,17 +31,14 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Set up Android SDK
+      - name: Set up Android SDK and install required packages
+        id: android-sdk
+        continue-on-error: true
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
-
-      - name: Install required Android SDK and NDK packages
-        run: |
-          python3 -c 'import sys; sys.stdout.write(("y" + chr(10)) * 300)' > "$RUNNER_TEMP/android-sdk-licenses.txt"
-          sdkmanager --licenses < "$RUNNER_TEMP/android-sdk-licenses.txt"
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "ndk;27.2.12479018"
+        with:
+          # Let the action call its resolved sdkmanager executable directly rather than assuming
+          # sdkmanager was added to the next shell's PATH.
+          packages: platform-tools platforms;android-35 ndk;27.2.12479018
 
       - name: Cache Rust build outputs
         uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
@@ -61,7 +58,14 @@ jobs:
             echo '## Rust'; rustc --version || true; cargo --version || true
             echo '## Installed Rust targets'; rustup target list --installed || true
             echo '## Gradle wrapper'; ./gradlew --version || true
-            echo '## Android SDK packages'; sdkmanager --list_installed || true
+            echo '## Android SDK root';
+            SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
+            echo "$SDK_ROOT"
+            if [[ -d "$SDK_ROOT/cmdline-tools" ]]; then
+              SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -path '*/bin/sdkmanager' -print -quit 2>/dev/null || true)"
+              if [[ -n "$SDKMANAGER" ]]; then echo "Resolved sdkmanager: $SDKMANAGER"; "$SDKMANAGER" --list_installed || true
+              else echo 'sdkmanager executable not found under cmdline-tools'; find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f -print || true; fi
+            else echo 'Android SDK command-line tools directory is missing'; fi
           } > ci-logs/toolchain-versions.txt 2>&1
           cat ci-logs/toolchain-versions.txt
 
@@ -100,14 +104,24 @@ jobs:
 
       - name: Collect failure diagnostics
         if: always()
+        env:
+          ANDROID_SDK_SETUP: ${{ steps.android-sdk.outcome }}
         run: |
           mkdir -p ci-logs
           {
             echo '## Environment';
+            echo "Android SDK setup action outcome: ${ANDROID_SDK_SETUP:-unknown}"
             java -version 2>&1 || true
             rustc --version 2>&1 || true
             cargo --version 2>&1 || true
-            echo '## Android SDK packages'; sdkmanager --list_installed 2>&1 || true
+            echo '## Android SDK root and sdkmanager resolution';
+            SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
+            echo "$SDK_ROOT"
+            if [[ -d "$SDK_ROOT/cmdline-tools" ]]; then
+              SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -path '*/bin/sdkmanager' -print -quit 2>/dev/null || true)"
+              if [[ -n "$SDKMANAGER" ]]; then echo "Resolved sdkmanager: $SDKMANAGER"; "$SDKMANAGER" --list_installed 2>&1 || true
+              else echo 'sdkmanager executable not found under cmdline-tools'; find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f -print 2>&1 || true; fi
+            else echo 'Android SDK command-line tools directory is missing'; fi
             echo '## Disk space'; df -h 2>&1 || true
             echo '## Gradle wrapper'; ./gradlew --version 2>&1 || true
             echo '## Build outputs'; find app/build/outputs app/build/reports app/build/test-results -maxdepth 4 -type f -print 2>&1 || true
@@ -145,6 +159,7 @@ jobs:
           JVM_TESTS: ${{ steps.unit-tests.outcome }}
           ANDROID_LINT: ${{ steps.lint.outcome }}
           APK_BUILD: ${{ steps.assemble.outcome }}
+          ANDROID_SDK_SETUP: ${{ steps.android-sdk.outcome }}
           INSTRUMENTATION: ${{ steps.instrumentation.outcome }}
         run: |
           {
@@ -153,13 +168,14 @@ jobs:
             echo '| --- | --- |'
             echo "| Rust unit tests | ${RUST_TESTS} |"
             echo "| Android JVM tests | ${JVM_TESTS} |"
+            echo "| Android SDK setup | ${ANDROID_SDK_SETUP} |"
             echo "| Android lint | ${ANDROID_LINT} |"
             echo "| Debug APK assembly | ${APK_BUILD} |"
             echo "| Emulator instrumentation | ${INSTRUMENTATION} |"
             echo
             echo 'The debug APK (when assembly succeeds) and diagnostics are uploaded as workflow artifacts for 14 days.'
           } >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$RUST_TESTS" != success || "$JVM_TESTS" != success || "$ANDROID_LINT" != success || "$APK_BUILD" != success || ( "$INSTRUMENTATION" != success && "$INSTRUMENTATION" != skipped ) ]]; then
+          if [[ "$RUST_TESTS" != success || "$JVM_TESTS" != success || "$ANDROID_SDK_SETUP" != success || "$ANDROID_LINT" != success || "$APK_BUILD" != success || ( "$INSTRUMENTATION" != success && "$INSTRUMENTATION" != skipped ) ]]; then
             echo 'One or more required checks failed. Download the create-app-diagnostics artifact and inspect ci-logs/failure-diagnostics.txt and the full task logs.' >&2
             exit 1
           fi
