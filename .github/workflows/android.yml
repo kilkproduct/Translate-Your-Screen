@@ -98,7 +98,8 @@ jobs:
           api-level: 35
           arch: x86_64
           target: google_apis
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: ./gradlew --no-daemon --stacktrace --warning-mode all connectedDebugAndroidTest 2>&1 | tee ci-logs/android-instrumentation.log
 
