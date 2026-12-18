@@ -88,7 +88,7 @@ fn neighbors(x: usize, y: usize, w: usize, h: usize) -> impl Iterator<Item=(usiz
     (y0..=y1).flat_map(move |ny| (x0..=x1).filter_map(move |nx| if nx==x && ny==y { None } else { Some((nx,ny)) }))
 }
 #[no_mangle]
-pub extern "system" fn Java_com_translatescreen_pipeline_NativeImageOps_changedRegions(mut env: JNIEnv, _class: JClass, current: JByteArray, previous: JByteArray, width: jint, height: jint, tile: jint, threshold: jint) -> JIntArray {
+pub extern "system" fn Java_com_translatescreen_pipeline_NativeImageOps_changedRegions<'local>(mut env: JNIEnv<'local>, _class: JClass<'local>, current: JByteArray<'local>, previous: JByteArray<'local>, width: jint, height: jint, tile: jint, threshold: jint) -> JIntArray<'local> {
     let current_bytes = match env.convert_byte_array(&current) { Ok(bytes) => bytes, Err(_) => return JObject::null().into() };
     let previous_bytes = match env.convert_byte_array(&previous) { Ok(bytes) => bytes, Err(_) => return JObject::null().into() };
     if width <= 0 || height <= 0 || tile <= 0 {
@@ -101,7 +101,7 @@ pub extern "system" fn Java_com_translatescreen_pipeline_NativeImageOps_changedR
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_translatescreen_pipeline_NativeImageOps_reconstruct(mut env: JNIEnv, _class: JClass, pixels: JByteArray, mask: JByteArray, width: jint, height: jint, stride: jint, iterations: jint) -> jlong {
+pub extern "system" fn Java_com_translatescreen_pipeline_NativeImageOps_reconstruct<'local>(mut env: JNIEnv<'local>, _class: JClass<'local>, pixels: JByteArray<'local>, mask: JByteArray<'local>, width: jint, height: jint, stride: jint, iterations: jint) -> jlong {
     let mut rgba = match env.convert_byte_array(&pixels) { Ok(bytes) => bytes, Err(_) => return 0 };
     let mask = match env.convert_byte_array(&mask) { Ok(bytes) => bytes, Err(_) => return 0 };
     if width <= 0 || height <= 0 || stride <= 0 || iterations <= 0 { return 0; }
