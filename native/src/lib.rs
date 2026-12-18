@@ -78,7 +78,7 @@ pub fn diffuse_mask(rgba: &mut [u8], mask: &[u8], width: usize, height: usize, s
             }
         }}
         if newly_filled.is_empty() { break; }
-        for i in newly_filled { filled[i] = true; }
+        for &i in &newly_filled { filled[i] = true; }
     }
     filled.iter().zip(mask.iter()).all(|(&done, &mask_value)| mask_value == 0 || done)
 }
