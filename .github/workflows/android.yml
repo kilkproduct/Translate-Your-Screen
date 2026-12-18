@@ -106,9 +106,16 @@ jobs:
         if: always()
         env:
           ANDROID_SDK_SETUP: ${{ steps.android-sdk.outcome }}
+          RUST_TESTS: ${{ steps.rust-tests.outcome }}
+          JVM_TESTS: ${{ steps.unit-tests.outcome }}
+          ANDROID_LINT: ${{ steps.lint.outcome }}
+          APK_BUILD: ${{ steps.assemble.outcome }}
+          INSTRUMENTATION: ${{ steps.instrumentation.outcome }}
         run: |
           mkdir -p ci-logs
           {
+            echo '## Step outcomes';
+            echo "Rust tests: ${RUST_TESTS:-unknown}; JVM tests: ${JVM_TESTS:-unknown}; SDK setup: ${ANDROID_SDK_SETUP:-unknown}; lint: ${ANDROID_LINT:-unknown}; APK build: ${APK_BUILD:-unknown}; instrumentation: ${INSTRUMENTATION:-unknown}"
             echo '## Environment';
             echo "Android SDK setup action outcome: ${ANDROID_SDK_SETUP:-unknown}"
             java -version 2>&1 || true
@@ -129,6 +136,11 @@ jobs:
             grep -E -i -n -C 2 '(^|[[:space:]])(error|exception|failed|failure|fatal)(:|[[:space:]]|$)|Caused by:|What went wrong:' ci-logs/*.log 2>/dev/null | tail -n 400 || true
           } > ci-logs/failure-diagnostics.txt
           cat ci-logs/failure-diagnostics.txt
+          {
+            echo
+            echo '## Failure excerpts (also available in the diagnostics artifact)'
+            grep -E -i -n -C 2 '(^|[[:space:]])(error|exception|failed|failure|fatal)(:|[[:space:]]|$)|Caused by:|What went wrong:' ci-logs/*.log 2>/dev/null | tail -n 160 || true
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload debug APK
         if: always()
