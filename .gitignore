@@ -1,0 +1,30 @@
+# Android / Gradle
+.gradle/
+ci-logs/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+
+# Rust
+/native/target/
+
+# IDE and operating-system files
+.idea/
+*.iml
+.DS_Store
+
+# Signing material and private diagnostics
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.hprof
+
+# Locally assembled model packs (never bundle into the base APK)
+pack-artifacts/
+*.onnx
+*.tflite
+*.pt
+*.safetensors

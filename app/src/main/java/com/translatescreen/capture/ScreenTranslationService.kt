@@ -1,0 +1,310 @@
+package com.translatescreen.capture
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.input.InputManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.util.DisplayMetrics
+import android.view.Gravity
+import android.view.WindowManager
+import androidx.core.app.NotificationCompat
+import com.translatescreen.TysApplication
+import com.translatescreen.pipeline.FrameProcessor
+import com.translatescreen.pipeline.OverlayView
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+
+class ScreenTranslationService : Service() {
+    companion object {
+        const val ACTION_START = "com.translatescreen.action.START"
+        const val ACTION_STOP = "com.translatescreen.action.STOP"
+        const val EXTRA_RESULT_CODE = "projection_result_code"
+        const val EXTRA_PROJECTION_DATA = "projection_data"
+        private const val CHANNEL_ID = "screen_translation"
+        private const val NOTIFICATION_ID = 4102
+    }
+
+    private val busy = AtomicBoolean(false)
+    private val frameLock = Any()
+    @Volatile private var acceptingFrames = false
+    private var frameCompletion: CompletableDeferred<Unit>? = null
+    private var projection: MediaProjection? = null
+    private var display: VirtualDisplay? = null
+    private var reader: ImageReader? = null
+    private var worker: HandlerThread? = null
+    private var overlay: OverlayView? = null
+    private var processor: FrameProcessor? = null
+    @Volatile private var frameJob: Job? = null
+    private var windowManager: WindowManager? = null
+    private var width = 0
+    private var height = 0
+    private var density = 0
+    private val mainHandler by lazy { Handler(mainLooper) }
+    private val displayManager by lazy { getSystemService(DisplayManager::class.java) }
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) { if (displayId == 0 && projection != null) resizeCapture() }
+    }
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() { Handler(mainLooper).post { stopSelf() } }
+    }
+
+    private val errorHandler = CoroutineExceptionHandler { _, error ->
+        val app = application as TysApplication
+        app.telemetry.update { copy(lastError = (error.message ?: error.javaClass.simpleName).take(180), capture = "Error") }
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + errorHandler)
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+        worker = HandlerThread("tys-screen-capture").apply { start() }
+        windowManager = getSystemService(WindowManager::class.java)
+        displayManager.registerDisplayListener(displayListener, mainHandler)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        if (projection != null) return START_STICKY
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
+        @Suppress("DEPRECATION")
+        val data = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java)
+            else intent?.getParcelableExtra(EXTRA_PROJECTION_DATA)
+        if (resultCode == 0 || data == null) { stopSelf(); return START_NOT_STICKY }
+        startForeground(NOTIFICATION_ID, buildNotification())
+        try {
+            val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            projection = manager.getMediaProjection(resultCode, data)
+            projection?.registerCallback(projectionCallback, Handler(worker!!.looper))
+            startCapture()
+        } catch (error: Exception) {
+            (application as TysApplication).telemetry.update { copy(lastError = "Screen capture could not start: ${(error.message ?: error.javaClass.simpleName).take(120)}", capture = "Error") }
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startCapture() {
+        check(Build.VERSION.SDK_INT >= 26) { "Android 8.0 or newer is required" }
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager!!.defaultDisplay.getRealMetrics(metrics)
+        width = metrics.widthPixels; height = metrics.heightPixels; density = metrics.densityDpi
+        check(width > 0 && height > 0) { "Display size is invalid" }
+        reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+        val prefs = getSharedPreferences("translation", MODE_PRIVATE)
+        val source = prefs.getString("source", "zh") ?: "zh"
+        val target = prefs.getString("target", "en") ?: "en"
+        val app = application as TysApplication
+        processor = FrameProcessor(source, target, app.translator, app.telemetry) { layers ->
+            mainHandler.post {
+                val currentOverlay = overlay
+                if (currentOverlay != null) currentOverlay.update(layers)
+                else layers.map { it.cleanBackground }.filterNot { it.isRecycled }.forEach { it.recycle() }
+            }
+        }
+        addOverlay()
+        synchronized(frameLock) { acceptingFrames = true }
+        reader!!.setOnImageAvailableListener({ sourceReader -> onFrame(sourceReader) }, Handler(worker!!.looper))
+        display = projection!!.createVirtualDisplay(
+            "TranslateYourScreen", width, height, density,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader!!.surface, null, Handler(worker!!.looper)
+        )
+        app.telemetry.update {
+            copy(
+                capture = "Active · MediaProjection",
+                activeBackend = "Translation model provider not initialized; Rust image kernels CPU; Canvas overlay ${if (overlay?.isHardwareAccelerated == true) "hardware" else "software/unavailable"}",
+                acceleratorAvailability = acceleratorSummary()
+            )
+        }
+    }
+
+    private fun resizeCapture() {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager?.defaultDisplay?.getRealMetrics(metrics) ?: return
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return
+        if (metrics.widthPixels == width && metrics.heightPixels == height && metrics.densityDpi == density) return
+        val replacement = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 3)
+        replacement.setOnImageAvailableListener({ sourceReader -> onFrame(sourceReader) }, Handler(worker!!.looper))
+        display?.resize(metrics.widthPixels, metrics.heightPixels, metrics.densityDpi)
+        display?.setSurface(replacement.surface)
+        val old = reader
+        reader = replacement
+        width = metrics.widthPixels; height = metrics.heightPixels; density = metrics.densityDpi
+        old?.setOnImageAvailableListener(null, null)
+        old?.close()
+    }
+
+    private fun onFrame(sourceReader: ImageReader) {
+        val image = try { sourceReader.acquireLatestImage() } catch (_: IllegalStateException) { null } ?: return
+        val telemetry = (application as TysApplication).telemetry
+        telemetry.update { copy(framesCaptured = framesCaptured + 1) }
+        val acquiredAt = System.nanoTime()
+        if (image.timestamp > 0L && image.timestamp <= acquiredAt) telemetry.stage("captureDelivery", (acquiredAt - image.timestamp) / 1_000_000)
+        val (completion, wasBusy) = synchronized(frameLock) {
+            when {
+                !acceptingFrames -> null to false
+                !busy.compareAndSet(false, true) -> null to true
+                else -> CompletableDeferred<Unit>().also { frameCompletion = it } to false
+            }
+        }
+        if (completion == null) {
+            if (wasBusy) telemetry.update { copy(framesDropped = framesDropped + 1) }
+            image.close(); return
+        }
+        val conversionStarted = System.nanoTime()
+        val bitmap = try { imageToBitmap(image) } catch (error: Exception) {
+            telemetry.update { copy(lastError = "Frame conversion failed: ${(error.message ?: "unknown").take(100)}") }
+            null
+        } finally { image.close() }
+        telemetry.stage("captureConversion", (System.nanoTime() - conversionStarted).coerceAtLeast(0) / 1_000_000)
+        if (bitmap == null) { completeFrame(completion); return }
+        val activeProcessor = processor
+        if (activeProcessor == null) { bitmap.recycle(); completeFrame(completion); return }
+        frameJob = scope.launch {
+            try { activeProcessor.process(bitmap) }
+            catch (error: CancellationException) { throw error }
+            catch (error: Exception) { (application as TysApplication).telemetry.update { copy(lastError = (error.message ?: error.javaClass.simpleName).take(180)) } }
+            finally { if (!bitmap.isRecycled) bitmap.recycle(); completeFrame(completion) }
+        }.also { job -> job.invokeOnCompletion { if (!bitmap.isRecycled) bitmap.recycle(); completeFrame(completion) } }
+    }
+
+    private fun completeFrame(completion: CompletableDeferred<Unit>) {
+        synchronized(frameLock) {
+            if (frameCompletion === completion) {
+                frameCompletion = null
+                busy.set(false)
+            }
+        }
+        completion.complete(Unit)
+    }
+
+    private fun imageToBitmap(image: Image): Bitmap {
+        val plane = image.planes.firstOrNull() ?: error("Screen frame has no image plane")
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        require(pixelStride == 4 && rowStride >= image.width * pixelStride) { "Unsupported screen pixel layout" }
+        val paddedWidth = rowStride / pixelStride
+        val required = rowStride.toLong() * image.height
+        require(required <= Int.MAX_VALUE) { "Screen image exceeds supported buffer size" }
+        val bytes = ByteArray(required.toInt())
+        val input = plane.buffer.duplicate()
+        val n = minOf(input.remaining(), bytes.size)
+        input.get(bytes, 0, n)
+        val padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
+        padded.copyPixelsFromBuffer(ByteBuffer.wrap(bytes))
+        if (paddedWidth == image.width) return padded
+        val crop = Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
+        padded.recycle()
+        return crop
+    }
+
+    private fun addOverlay() {
+        val manager = windowManager ?: error("Window manager is unavailable")
+        val view = OverlayView(this, (application as TysApplication).telemetry)
+        @Suppress("DEPRECATION")
+        val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
+        val maxTouchOpacity = if (Build.VERSION.SDK_INT >= 31) getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch else 1f
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START; x = 0; y = 0
+            // Android 12+ restricts touch pass-through through opaque application overlays.
+            alpha = if (Build.VERSION.SDK_INT >= 31) minOf(0.8f, maxTouchOpacity) else 1f
+        }
+        manager.addView(view, params)
+        overlay = view
+    }
+
+    private fun buildNotification(): Notification {
+        val stop = Intent(this, ScreenTranslationService::class.java).setAction(ACTION_STOP)
+        val pending = PendingIntent.getService(this, 81, stop, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_search)
+            .setContentTitle("Screen translation is active")
+            .setContentText("On-device processing · tap Stop to end")
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .addAction(0, "Stop", pending)
+            .build()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL_ID, "Screen translation", NotificationManager.IMPORTANCE_LOW).apply { description = "Visible while screen capture is active" }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun acceleratorSummary(): String {
+        val hasNnapi = Build.VERSION.SDK_INT >= 27 && packageManager.hasSystemFeature("android.hardware.neuralnetworks")
+        val soc = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL.takeIf { it.isNotBlank() } ?: Build.HARDWARE else Build.HARDWARE
+        val neural = if (hasNnapi) "NNAPI feature reported; provider initialization attempted at model load" else "NNAPI feature not reported"
+        return "SoC: ${soc.take(80)}; $neural; GPU identity and utilization are not exposed"
+    }
+
+    private fun stopResources() {
+        val app = application as? TysApplication
+        app?.telemetry?.update { copy(capture = "Stopped", changeDetection = "Stopped", textDetection = "Stopped", recognition = "Stopped", translation = "Stopped", reconstruction = "Stopped", rendering = "Stopped", activeBackend = "Not running") }
+        val pendingCompletion = synchronized(frameLock) {
+            acceptingFrames = false
+            frameCompletion
+        }
+        val oldProcessor = processor
+        processor = null
+        val pendingFrame = frameJob
+        overlay?.let { view -> view.update(emptyList()); runCatching { windowManager?.removeView(view) } }
+        overlay = null
+        display?.release(); display = null
+        reader?.setOnImageAvailableListener(null, null); reader?.close(); reader = null
+        projection?.unregisterCallback(projectionCallback); projection?.stop(); projection = null
+        busy.set(false)
+        if (oldProcessor != null) {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                pendingCompletion?.await()
+                pendingFrame?.join()
+                oldProcessor.close()
+                app?.closeTranslatorIfInitialized()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        runCatching { displayManager.unregisterDisplayListener(displayListener) }
+        scope.cancel()
+        stopResources()
+        worker?.quitSafely(); worker = null
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
