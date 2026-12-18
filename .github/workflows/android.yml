@@ -139,8 +139,16 @@ jobs:
           {
             echo
             echo '## Failure excerpts (also available in the diagnostics artifact)'
-            grep -E -i -n -C 2 '(^|[[:space:]])(error|exception|failed|failure|fatal)(:|[[:space:]]|$)|Caused by:|What went wrong:' ci-logs/*.log 2>/dev/null | tail -n 160 || true
+            grep -E -i -n -C 2 '(^|[[:space:]])(error|exception|failed|failure|fatal)(:|[[:space:]]|$)|^[[:space:]]*e: |Caused by:|What went wrong:' ci-logs/*.log 2>/dev/null | tail -n 160 || true
           } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "${APK_BUILD:-}" != success ]]; then
+            while IFS= read -r message; do
+              message="${message//'%'/'%25'}"
+              message="${message//$'\r'/'%0D'}"
+              message="${message//$'\n'/'%0A'}"
+              echo "::error title=APK build log excerpt::$message"
+            done < <(grep -E -i -n -C 2 '(^|[[:space:]])(error|exception|failed|failure|fatal)(:|[[:space:]]|$)|^[[:space:]]*e: |Caused by:|What went wrong:' ci-logs/assemble-debug.log 2>/dev/null | tail -n 40 || true)
+          fi
 
       - name: Upload debug APK
         if: always()
