@@ -95,14 +95,10 @@ jobs:
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
         with:
-          # API 35 timed out on two hosted-runner attempts (google_apis and aosp_atd); try API 34
-          # to determine whether the boot issue is specific to the API 35 system image.
-          api-level: 34
+          api-level: 35
           arch: x86_64
-          # The instrumentation suite uses only AndroidX; AOSP ATD is the lean CI system image.
-          target: aosp_atd
-          emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: ./gradlew --no-daemon --stacktrace --warning-mode all connectedDebugAndroidTest 2>&1 | tee ci-logs/android-instrumentation.log
 
