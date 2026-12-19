@@ -99,6 +99,25 @@ jobs:
           if [ "$status" -ne 0 ]; then ./scripts/ci-report.sh ci-logs/android-unit-tests.log "Android JVM unit tests"; fi
           exit "$status"
 
+      - name: Publish benchmark summary
+        if: always()
+        run: |
+          if [ -f ci-logs/marian-benchmark.json ]; then
+            python3 <<'PY'
+          import json, pathlib
+          data = json.loads(pathlib.Path("ci-logs/marian-benchmark.json").read_text())
+          keys = ["tokenizerLoadMs", "tokenizeWarmMedianMs", "tokenizeWarmP95Ms", "translatorLoadMs",
+                  "translateColdFirstMs", "translateWarmMedianMs", "translateWarmMaxMs",
+                  "translateWarmEncodeAvgMs", "translateWarmBeamAvgMs", "translateWarmBeamStepsAvg",
+                  "processPeakRssKb", "heapUsedAfterTranslateKb", "ortAvailableProviders",
+                  "nnapiAttempt", "cpuCores", "osArch"]
+          parts = ["%s=%s" % (k, data[k]) for k in keys if k in data]
+          print("::notice title=MarianMT benchmark (CI runner)::" + "; ".join(parts))
+          PY
+          else
+            echo "::notice title=MarianMT benchmark::no report produced (inference tests skipped)"
+          fi
+
       - name: Run Android lint
         id: lint
         continue-on-error: true
