@@ -152,7 +152,7 @@ pub extern "system" fn Java_com_translatescreen_pipeline_NativeImageOps_mergeReg
     if length % 4 != 0 || gap < 0 {
         return match env.new_int_array(0) { Ok(array) => array, Err(_) => JObject::null().into() };
     }
-    let mut slice = vec![0jint; length as usize];
+    let mut slice = vec![0i32; length as usize]; // jint is an alias of i32; literals need the real suffix
     if env.get_int_array_region(&rects, 0, &mut slice).is_err() {
         return match env.new_int_array(0) { Ok(array) => array, Err(_) => JObject::null().into() };
     }
