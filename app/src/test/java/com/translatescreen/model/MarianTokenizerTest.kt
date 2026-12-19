@@ -90,6 +90,17 @@ class MarianTokenizerTest {
     }
 
     @Test
+    fun diagnosticEncodePipeline() {
+        val tokenizer = tokenizer()
+        val input = "你好世界"
+        println("DIAG normalize=[" + tokenizer.normalize(input) + "]")
+        println("DIAG sourcePieces=" + tokenizer.sourcePieces(input))
+        println("DIAG encodeSource=" + tokenizer.encodeSource(input).toList())
+        println("DIAG normalizeAbc=[" + tokenizer.normalize("abc") + "]")
+        println("DIAG sourcePiecesAbc=" + tokenizer.sourcePieces("abc"))
+    }
+
+    @Test
     fun normalizationAddsDummyPrefixAndFoldsFullwidthForms() {
         val tokenizer = tokenizer()
         // nmt_nfkc folds fullwidth forms to ASCII and prepends the dummy prefix.
