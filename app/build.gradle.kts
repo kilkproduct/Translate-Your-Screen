@@ -69,7 +69,7 @@ android {
     }
 
     sourceSets {
-        getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("rustJniLibs"))
+        getByName("main").jniLibs.directories.add(layout.buildDirectory.dir("rustJniLibs").get().asFile)
     }
 }
 
@@ -91,11 +91,6 @@ fun findNdkClang(triple: String, apiLevel: Int): String {
     val candidates = linkedSetOf<File>()
     for (env in listOf("ANDROID_NDK_PATH", "ANDROID_NDK_ROOT", "ANDROID_NDK_HOME")) {
         System.getenv(env)?.takeIf { it.isNotBlank() }?.let { candidates += File(it) }
-    }
-    try {
-        candidates += android.ndkDirectory
-    } catch (_: Exception) {
-        // NDK not resolvable through AGP; fall back to explicit SDK installs below.
     }
     for (sdkEnv in listOf("ANDROID_SDK_ROOT", "ANDROID_HOME")) {
         System.getenv(sdkEnv)?.takeIf { it.isNotBlank() }?.let { sdk ->
