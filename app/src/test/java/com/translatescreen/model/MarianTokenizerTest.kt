@@ -16,7 +16,8 @@ import java.io.File
 class MarianTokenizerTest {
 
     private val modelDir: File? = System.getProperty("marian.model.dir")
-        ?.takeIf { it.isNotBlank() && File(it).isDirectory }
+        ?.takeIf { it.isNotBlank() }
+        ?.let { File(it).takeIf(File::isDirectory) }
 
     private fun tokenizer(): MarianTokenizer {
         assumeTrue("marian.model.dir not set or missing; skipping tokenizer test", modelDir != null)

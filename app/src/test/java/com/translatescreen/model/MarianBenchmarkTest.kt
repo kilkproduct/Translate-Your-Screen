@@ -25,7 +25,8 @@ import kotlin.system.measureNanoTime
 class MarianBenchmarkTest {
 
     private val modelDir: File? = System.getProperty("marian.model.dir")
-        ?.takeIf { it.isNotBlank() && File(it).isDirectory }
+        ?.takeIf { it.isNotBlank() }
+        ?.let { File(it).takeIf(File::isDirectory) }
 
     private data class Stat(val name: String, val values: List<Double>, val unit: String) {
         val min: Double get() = values.min()

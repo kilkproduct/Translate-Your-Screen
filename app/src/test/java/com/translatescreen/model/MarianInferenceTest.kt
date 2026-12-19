@@ -15,7 +15,8 @@ import java.io.File
 class MarianInferenceTest {
 
     private val modelDir: File? = System.getProperty("marian.model.dir")
-        ?.takeIf { it.isNotBlank() && File(it).isDirectory }
+        ?.takeIf { it.isNotBlank() }
+        ?.let { File(it).takeIf(File::isDirectory) }
 
     private fun dir(): File {
         assumeTrue("marian.model.dir not set or missing; skipping inference test", modelDir != null)
