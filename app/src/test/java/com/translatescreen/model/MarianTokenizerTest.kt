@@ -48,7 +48,7 @@ class MarianTokenizerTest {
                 outputIds = entry.getJSONArray("outputIds").let { arr -> IntArray(arr.length()) { arr.getInt(it) } },
                 srcPieces = entry.getJSONArray("srcPieces").let { arr -> (0 until arr.length()).map { arr.getString(it) } },
             )
-        )
+        }
     }
 
     @Test
