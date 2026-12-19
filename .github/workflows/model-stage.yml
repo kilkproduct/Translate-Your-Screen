@@ -1,0 +1,57 @@
+name: Stage mt-zh-en model for offline verification
+
+on:
+  push:
+    branches: [model-stage]
+
+permissions:
+  contents: write
+
+jobs:
+  stage:
+    name: Download, verify and stage model archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+
+      - name: Download and verify model archive
+        run: |
+          set -euo pipefail
+          mkdir -p staging
+          curl -fL --retry 5 --retry-delay 3 --connect-timeout 30 -o staging/mt-zh-en.zip \
+            "https://github.com/CN-Miaos/miaoyi-face-models/releases/download/v1.0/mt-zh-en.zip"
+          echo "5fed6e1ccf29058586f73b8e7345ebc41acc447310ae207a27a25b38894997c2  staging/mt-zh-en.zip" | sha256sum -c -
+          echo "size=$(stat -c '%s' staging/mt-zh-en.zip)"
+
+      - name: Inspect archive contents
+        run: |
+          set -euo pipefail
+          unzip -l staging/mt-zh-en.zip > staging/listing.txt
+          cat staging/listing.txt
+          {
+            echo '### mt-zh-en.zip listing'
+            echo '```'
+            cat staging/listing.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS= read -r line; do
+            enc="${line//'%'/'%25'}"
+            enc="${enc//$'\r'/'%0D'}"
+            enc="${enc//$'\n'/'%0A'}"
+            echo "::notice title=Archive listing::$enc"
+          done < staging/listing.txt
+
+      - name: Push archive chunks to model-staging branch
+        run: |
+          set -euo pipefail
+          cd staging
+          split -b 33554432 -d -a 1 mt-zh-en.zip part_
+          rm -f mt-zh-en.zip listing.txt
+          cd "$GITHUB_WORKSPACE"
+          git checkout --orphan staging-data
+          git rm -rf --cached . > /dev/null
+          git add -f staging/part_*
+          git -c user.email="stage@localhost" -c user.name="model-stage" commit -m "stage mt-zh-en.zip parts sha256=5fed6e1ccf29058586f73b8e7345ebc41acc447310ae207a27a25b38894997c2"
+          git push -f origin HEAD:refs/heads/model-staging
