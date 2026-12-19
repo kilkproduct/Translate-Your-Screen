@@ -1,0 +1,201 @@
+name: Create App
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: create-app-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  create-debug-apk:
+    name: Test and create debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Android SDK and install required packages
+        id: android-sdk
+        continue-on-error: true
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          # Let the action call its resolved sdkmanager executable directly rather than assuming
+          # sdkmanager was added to the next shell's PATH.
+          packages: platform-tools platforms;android-35 ndk;27.2.12479018
+
+      - name: Cache Rust build outputs
+        uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+        continue-on-error: true
+
+      - name: Set up Rust and Android targets
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable at pinned action revision
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Record toolchain versions
+        run: |
+          mkdir -p ci-logs
+          {
+            echo '## Java'; java -version || true
+            echo '## Rust'; rustc --version || true; cargo --version || true
+            echo '## Installed Rust targets'; rustup target list --installed || true
+            echo '## Gradle wrapper'; ./gradlew --version || true
+            echo '## Android SDK root';
+            SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
+            echo "$SDK_ROOT"
+            if [[ -d "$SDK_ROOT/cmdline-tools" ]]; then
+              SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -path '*/bin/sdkmanager' -print -quit 2>/dev/null || true)"
+              if [[ -n "$SDKMANAGER" ]]; then echo "Resolved sdkmanager: $SDKMANAGER"; "$SDKMANAGER" --list_installed || true
+              else echo 'sdkmanager executable not found under cmdline-tools'; find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f -print || true; fi
+            else echo 'Android SDK command-line tools directory is missing'; fi
+          } > ci-logs/toolchain-versions.txt 2>&1
+          cat ci-logs/toolchain-versions.txt
+
+      - name: Run Rust unit tests
+        id: rust-tests
+        continue-on-error: true
+        run: cargo test --manifest-path native/Cargo.toml -- --nocapture 2>&1 | tee ci-logs/rust-tests.log
+
+      - name: Run Android JVM unit tests
+        id: unit-tests
+        continue-on-error: true
+        run: ./gradlew --no-daemon --stacktrace --warning-mode all testDebugUnitTest 2>&1 | tee ci-logs/android-unit-tests.log
+
+      - name: Run Android lint
+        id: lint
+        continue-on-error: true
+        run: ./gradlew --no-daemon --stacktrace --warning-mode all lintDebug 2>&1 | tee ci-logs/android-lint.log
+
+      - name: Assemble debug APK
+        id: assemble
+        continue-on-error: true
+        run: ./gradlew --no-daemon --stacktrace --warning-mode all assembleDebug 2>&1 | tee ci-logs/assemble-debug.log
+
+      - name: Run emulator instrumentation tests
+        id: instrumentation
+        if: steps.assemble.outcome == 'success'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: ./gradlew --no-daemon --stacktrace --warning-mode all connectedDebugAndroidTest 2>&1 | tee ci-logs/android-instrumentation.log
+
+      - name: Collect failure diagnostics
+        if: always()
+        env:
+          ANDROID_SDK_SETUP: ${{ steps.android-sdk.outcome }}
+          RUST_TESTS: ${{ steps.rust-tests.outcome }}
+          JVM_TESTS: ${{ steps.unit-tests.outcome }}
+          ANDROID_LINT: ${{ steps.lint.outcome }}
+          APK_BUILD: ${{ steps.assemble.outcome }}
+          INSTRUMENTATION: ${{ steps.instrumentation.outcome }}
+        run: |
+          mkdir -p ci-logs
+          {
+            echo '## Step outcomes';
+            echo "Rust tests: ${RUST_TESTS:-unknown}; JVM tests: ${JVM_TESTS:-unknown}; SDK setup: ${ANDROID_SDK_SETUP:-unknown}; lint: ${ANDROID_LINT:-unknown}; APK build: ${APK_BUILD:-unknown}; instrumentation: ${INSTRUMENTATION:-unknown}"
+            echo '## Environment';
+            echo "Android SDK setup action outcome: ${ANDROID_SDK_SETUP:-unknown}"
+            java -version 2>&1 || true
+            rustc --version 2>&1 || true
+            cargo --version 2>&1 || true
+            echo '## Android SDK root and sdkmanager resolution';
+            SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
+            echo "$SDK_ROOT"
+            if [[ -d "$SDK_ROOT/cmdline-tools" ]]; then
+              SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -path '*/bin/sdkmanager' -print -quit 2>/dev/null || true)"
+              if [[ -n "$SDKMANAGER" ]]; then echo "Resolved sdkmanager: $SDKMANAGER"; "$SDKMANAGER" --list_installed 2>&1 || true
+              else echo 'sdkmanager executable not found under cmdline-tools'; find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f -print 2>&1 || true; fi
+            else echo 'Android SDK command-line tools directory is missing'; fi
+            echo '## Disk space'; df -h 2>&1 || true
+            echo '## Gradle wrapper'; ./gradlew --version 2>&1 || true
+            echo '## Build outputs'; find app/build/outputs app/build/reports app/build/test-results -maxdepth 4 -type f -print 2>&1 || true
+            echo '## Relevant errors and failure context';
+            grep -E -i -n -C 2 '(^|[[:space:]])(error|exception|failed|failure|fatal)(:|[[:space:]]|$)|Caused by:|What went wrong:' ci-logs/*.log 2>/dev/null | tail -n 400 || true
+          } > ci-logs/failure-diagnostics.txt
+          cat ci-logs/failure-diagnostics.txt
+          {
+            echo
+            echo '## Failure excerpts (also available in the diagnostics artifact)'
+            grep -E -i -n -C 2 '(^|[[:space:]])(error|exception|failed|failure|fatal)(:|[[:space:]]|$)|^[[:space:]]*e: |Caused by:|What went wrong:' ci-logs/*.log 2>/dev/null | tail -n 160 || true
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "${APK_BUILD:-}" != success ]]; then
+            while IFS= read -r message; do
+              message="${message//'%'/'%25'}"
+              message="${message//$'\r'/'%0D'}"
+              message="${message//$'\n'/'%0A'}"
+              echo "::error title=APK build log excerpt::$message"
+            done < <(grep -E -i -n -C 2 '(^|[[:space:]])(error|exception|failed|failure|fatal)(:|[[:space:]]|$)|^[[:space:]]*e: |Caused by:|What went wrong:' ci-logs/assemble-debug.log 2>/dev/null | tail -n 40 || true)
+          fi
+
+      - name: Upload debug APK
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: translate-your-screen-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload build logs and test reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: create-app-diagnostics
+          path: |
+            ci-logs/**
+            app/build/reports/**
+            app/build/test-results/**
+            app/build/outputs/logs/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Summarize checks and fail if any required check failed
+        if: always()
+        env:
+          RUST_TESTS: ${{ steps.rust-tests.outcome }}
+          JVM_TESTS: ${{ steps.unit-tests.outcome }}
+          ANDROID_LINT: ${{ steps.lint.outcome }}
+          APK_BUILD: ${{ steps.assemble.outcome }}
+          ANDROID_SDK_SETUP: ${{ steps.android-sdk.outcome }}
+          INSTRUMENTATION: ${{ steps.instrumentation.outcome }}
+        run: |
+          {
+            echo '## Create App results'
+            echo '| Check | Result |'
+            echo '| --- | --- |'
+            echo "| Rust unit tests | ${RUST_TESTS} |"
+            echo "| Android JVM tests | ${JVM_TESTS} |"
+            echo "| Android SDK setup | ${ANDROID_SDK_SETUP} |"
+            echo "| Android lint | ${ANDROID_LINT} |"
+            echo "| Debug APK assembly | ${APK_BUILD} |"
+            echo "| Emulator instrumentation | ${INSTRUMENTATION} |"
+            echo
+            echo 'The debug APK (when assembly succeeds) and diagnostics are uploaded as workflow artifacts for 14 days.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$RUST_TESTS" != success || "$JVM_TESTS" != success || "$ANDROID_SDK_SETUP" != success || "$ANDROID_LINT" != success || "$APK_BUILD" != success || ( "$INSTRUMENTATION" != success && "$INSTRUMENTATION" != skipped ) ]]; then
+            echo 'One or more required checks failed. Download the create-app-diagnostics artifact and inspect ci-logs/failure-diagnostics.txt and the full task logs.' >&2
+            exit 1
+          fi
