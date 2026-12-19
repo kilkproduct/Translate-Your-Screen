@@ -90,6 +90,10 @@ internal class MarianTranslator(
     fun translate(text: String): MarianTranslation {
         val encodeStart = System.nanoTime()
         val sourceIds = tokenizer.encodeSource(text)
+        if (sourceIds.size <= 1) {
+            // Nothing but the appended EOS: blank input must translate to blank.
+            return MarianTranslation("", 0, 0, 0, 0, 0)
+        }
         val sourceLength = sourceIds.size
         val mask = LongArray(sourceLength) { 1L }
         val encoderHidden = runEncoder(sourceIds, mask)
