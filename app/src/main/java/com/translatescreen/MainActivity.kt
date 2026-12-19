@@ -339,8 +339,11 @@ private fun PackScreen(app: TysApplication, modifier: Modifier = Modifier) {
         Text("Packs are separate model files. The catalog is fetched from GitHub Releases only when you ask, and an archive import reads only the file you pick.", style = MaterialTheme.typography.bodyMedium)
         if (active) Text("Stop screen translation before installing or removing a pack.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(12.dp))
-        ButtonGroup(Modifier.fillMaxWidth()) {
-            Button(
+        ButtonGroup(
+            overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState = menuState) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            clickableItem(
                 onClick = {
                     scope.launch {
                         loading = true; error = null
@@ -350,20 +353,18 @@ private fun PackScreen(app: TysApplication, modifier: Modifier = Modifier) {
                         finally { loading = false }
                     }
                 },
+                label = "Check packs",
+                icon = { if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Refresh, contentDescription = null) },
+                weight = 1f,
                 enabled = !busy,
-                modifier = Modifier.weight(1f),
-            ) {
-                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Refresh, null)
-                Spacer(Modifier.size(8.dp)); Text("Check packs")
-            }
-            OutlinedButton(
+            )
+            clickableItem(
                 onClick = { importLauncher.launch(arrayOf("*/*")) },
+                label = "Import archive",
+                icon = { if (importing) LoadingIndicator(Modifier.size(18.dp)) else Icon(Icons.Default.Add, contentDescription = null) },
+                weight = 1f,
                 enabled = !busy,
-                modifier = Modifier.weight(1f),
-            ) {
-                if (importing) LoadingIndicator(Modifier.size(18.dp)) else Icon(Icons.Default.Add, null)
-                Spacer(Modifier.size(8.dp)); Text("Import archive")
-            }
+            )
         }
         if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
         if (importing) Text("Reading the archive, checking every file, and starting the model...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
