@@ -80,7 +80,7 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PackScreen(
+internal fun PackScreen(
     app: TysApplication,
     diagnostics: DiagnosticsSnapshot,
     onOpenSettings: () -> Unit,

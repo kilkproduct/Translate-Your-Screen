@@ -55,7 +55,7 @@ import java.util.Locale
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication, modifier: Modifier = Modifier) {
+internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var installedPacks by remember { mutableStateOf(emptyList<com.translatescreen.packs.PackStatus>()) }

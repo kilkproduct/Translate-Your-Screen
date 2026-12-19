@@ -71,7 +71,7 @@ private val AvailablePairs = listOf(
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     diagnostics: DiagnosticsSnapshot,
     source: String,
     target: String,
