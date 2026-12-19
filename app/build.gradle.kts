@@ -76,6 +76,13 @@ android {
             // downloading the model release archive.
             it.systemProperty("marian.model.dir", System.getProperty("marian.model.dir") ?: "")
             it.systemProperty("marian.benchmark.output", System.getProperty("marian.benchmark.output") ?: "")
+            it.testLogging {
+                events("failed")
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                showExceptions = true
+                showCauses = true
+                showStackTraces = true
+            }
         }
     }
 

@@ -18,7 +18,7 @@ emit() {
 # Kotlin compiler diagnostics first: the K2 build-tools reporter prints
 # "<message> / Location: <file> line <n>" blocks for every error, so one
 # failed run can surface the whole error set instead of just the tail.
-kotlin_errors="$(grep -E -A1 'Location: .*\.kt' "$log" | head -n 160)"
+kotlin_errors="$(grep -E -B2 -A2 'Location: .*\.kt' "$log" | head -n 240)"
 excerpt="$(grep -E -i -n '(^|[[:space:]])(error|failed|failure|fatal|panicked)(:|[[:space:]]|$)|Caused by:|What went wrong:|^e: |^FAILURE:|tests? failed' "$log" | tail -n 80)"
 if [ -n "$kotlin_errors" ]; then
   excerpt="Kotlin compiler diagnostics:
