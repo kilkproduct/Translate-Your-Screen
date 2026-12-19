@@ -117,7 +117,7 @@ internal class MarianTranslator(
         OnnxTensor.createTensor(env, LongBuffer.wrap(LongArray(sourceIds.size) { sourceIds[it].toLong() }), shape).use { inputIds ->
             OnnxTensor.createTensor(env, LongBuffer.wrap(mask), shape).use { attentionMask ->
                 encoder.run(mapOf("input_ids" to inputIds, "attention_mask" to attentionMask)).use { result ->
-                    val tensor = result[0]
+                    val tensor = result[0] as OnnxTensor
                     val dims = tensor.info.shape // [1, S, 512]
                     require(dims.size == 3 && dims[0] == 1L) { "Unexpected encoder output shape ${dims.contentToString()}" }
                     val total = (dims[1] * dims[2]).toInt()
@@ -187,7 +187,7 @@ internal class MarianTranslator(
         for (name in presentNames) {
             val isEncoder = name.contains(".encoder.")
             if (isEncoder != encoderKind) continue
-            val tensor = outputs[name] ?: continue
+            val tensor = outputs[name] as? OnnxTensor ?: continue
             val dims = tensor.info.shape
             val block = (dims[1] * dims[2] * dims[3]).toInt()
             val data = FloatArray(block) // batch row 0, then tiled
@@ -250,10 +250,10 @@ internal class MarianTranslator(
                 for (slot in decPast) feed[slot.name] = slot.toTensor()
                 try {
                     decoderWithPast.run(feed).use { out ->
-                        logits = readLogits(out[0])
+                        logits = readLogits(out[0] as OnnxTensor)
                         var updated = 0
                         for (slot in decPast) {
-                            val tensor = out[slot.name.replace("past_key_values.", "present.")]
+                            val tensor = out[slot.name.replace("past_key_values.", "present.")] as? OnnxTensor
                             if (tensor != null) { slot.updateFrom(tensor); updated++ }
                         }
                         require(updated == decPast.size) {
