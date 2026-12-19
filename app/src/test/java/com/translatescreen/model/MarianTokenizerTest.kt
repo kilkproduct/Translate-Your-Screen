@@ -92,12 +92,37 @@ class MarianTokenizerTest {
     @Test
     fun diagnosticEncodePipeline() {
         val tokenizer = tokenizer()
+        val dir = modelDir!!
         val input = "你好世界"
+        val spm = SentencePieceModel(File(dir, "source.spm").readBytes())
+
+        // Tiny known-good trie: does PieceTrie itself work in Kotlin?
+        val tiny = PieceTrie.build(listOf("ab", "abc"))
+        val w1 = TrieWalk(0, 0)
+        val step1 = tiny.traverse(byteArrayOf('a'.code.toByte()), w1, 1)
+        val step2 = tiny.traverse(byteArrayOf('b'.code.toByte()), w1, 2)
+        val w2 = TrieWalk(0, 0)
+        tiny.traverse(byteArrayOf('a'.code.toByte()), w2, 1)
+        tiny.traverse(byteArrayOf('b'.code.toByte()), w2, 2)
+        val step3 = tiny.traverse(byteArrayOf('c'.code.toByte()), w2, 3)
+        val w3 = TrieWalk(0, 0)
+        val stepMismatch = tiny.traverse(byteArrayOf('z'.code.toByte()), w3, 1)
+
+        // Multibyte edge through the same table (the U+2581 prefix bytes).
+        val sq = PieceTrie.build(listOf("\u2581x"))
+        val w4 = TrieWalk(0, 0)
+        val sq1 = sq.traverse(byteArrayOf(0xE2.toByte()), w4, 1)
+        val sq2 = sq.traverse(byteArrayOf(0x96.toByte()), w4, 2)
+        val sq3 = sq.traverse(byteArrayOf(0x81.toByte()), w4, 3)
+        val sq4 = sq.traverse("x".toByteArray(), w4, 4)
+
         val dump = "DIAG normalize=[${tokenizer.normalize(input)}]" +
             " sourcePieces=${tokenizer.sourcePieces(input)}" +
             " encodeSource=${tokenizer.encodeSource(input).toList()}" +
-            " | abc normalize=[${tokenizer.normalize("abc")}]" +
-            " pieces=${tokenizer.sourcePieces("abc")}"
+            " | abc pieces=${tokenizer.sourcePieces("abc")}" +
+            " | spmHead=${spm.pieces.take(6)} spm2554=${spm.pieces.getOrNull(2554)}" +
+            " | tiny=[a:$step1 ab:$step2 abc:$step3 z:$stepMismatch]" +
+            " | sq=[E2:$sq1 96:$sq2 81:$sq3 x:$sq4]"
         org.junit.Assert.fail(dump)
     }
 
