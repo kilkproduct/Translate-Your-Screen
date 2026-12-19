@@ -196,6 +196,9 @@ jobs:
           if [ "$img_status" -ne 0 ]; then log "sdkmanager failed with $img_status"; exit 1; fi
           log "== avd creation =="
           log "which: sdkmanager=$(command -v sdkmanager || echo MISSING) avdmanager=$(command -v avdmanager || echo MISSING) emulator=$(command -v emulator || echo MISSING) adb=$(command -v adb || echo MISSING)"
+          # Pin one AVD location that BOTH avdmanager and the emulator search.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           sdkmanager --list_installed 2>/dev/null | grep -E "system-images|platform-tools|cmdline-tools" | tee -a ci-logs/android-instrumentation.log
           echo no | avdmanager create avd -n ci-avd -k "system-images;android-35;google_apis;x86_64" -f 2>&1 | tee -a ci-logs/android-instrumentation.log
           avd_status=${PIPESTATUS[1]}
@@ -250,7 +253,10 @@ jobs:
         shell: bash
         run: |
           if [ -f ci-logs/android-instrumentation.log ]; then
-            ./scripts/ci-report.sh ci-logs/android-instrumentation.log "Emulator instrumentation"
+            # The default shell runs with -e; ci-report exits non-zero when it
+            # finds failures, which used to abort this step before the raw tail
+            # annotation could be emitted.
+            ./scripts/ci-report.sh ci-logs/android-instrumentation.log "Emulator instrumentation" || true
             # Always surface the raw tail: pattern-based excerpts can miss it.
             tail -c 3500 ci-logs/android-instrumentation.log | sed 's/^/  /' > /tmp/instr-tail.txt
             {
