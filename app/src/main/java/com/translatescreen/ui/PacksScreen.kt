@@ -270,27 +270,29 @@ fun PackScreen(
             onDismissRequest = { pendingRemoval = null },
             title = { Text("Remove language pack?") },
             text = { Text("${languageName(pendingRemoval!!.source)} to ${languageName(pendingRemoval!!.target)} will be removed from this device.") },
-            confirmButton = androidx.compose.material3.Button(
-                enabled = !active && !busy,
-                onClick = {
-                    val id = pendingRemoval!!.id
-                    pendingRemoval = null
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                app.closeTranslatorIfInitialized()
-                                app.packManager.remove(id)
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    enabled = !active && !busy,
+                    onClick = {
+                        val id = pendingRemoval!!.id
+                        pendingRemoval = null
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    app.closeTranslatorIfInitialized()
+                                    app.packManager.remove(id)
+                                }
+                                expandedPack = null
+                                refresh()
+                            } catch (failure: CancellationException) {
+                                throw failure
+                            } catch (failure: Exception) {
+                                error = failure.message ?: "Could not remove pack"
                             }
-                            expandedPack = null
-                            refresh()
-                        } catch (failure: CancellationException) {
-                            throw failure
-                        } catch (failure: Exception) {
-                            error = failure.message ?: "Could not remove pack"
                         }
-                    }
-                },
-            ) { Text("Remove") },
+                    },
+                ) { Text("Remove") }
+            },
             dismissButton = { OutlinedButton(onClick = { pendingRemoval = null }) { Text("Cancel") } },
         )
     }
