@@ -3,7 +3,10 @@ package com.translatescreen.pipeline
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import com.translatescreen.model.MarianConfig
+import com.translatescreen.model.MarianTranslator
 import com.translatescreen.packs.InstalledPack
+import com.translatescreen.packs.MarianPack
 import com.translatescreen.packs.PackManager
 import org.json.JSONObject
 import java.io.Closeable
@@ -25,21 +28,51 @@ class OfflineTranslator(private val packs: PackManager, context: android.content
     private val appContext = context.applicationContext
     private val environment = OrtEnvironment.getEnvironment()
     private val sessions = mutableMapOf<String, LoadedModel>()
+    private val marianModels = mutableMapOf<String, LoadedMarian>()
     @Volatile private var backendIssue: String? = null
-    val activeBackend: String get() = sessions.values.lastOrNull()?.backend ?: "Not initialized"
+    val activeBackend: String get() =
+        sessions.values.lastOrNull()?.backend
+            ?: marianModels.values.lastOrNull()?.backend
+            ?: "Not initialized"
     val initializationIssue: String? get() = backendIssue
 
     @Synchronized
     fun translate(source: String, target: String, text: String, ensureActive: () -> Unit = {}): String {
         require(text.isNotBlank()) { "Text must not be empty" }
         val match = packs.installed().firstOrNull { it.source == source && it.target == target } ?: throw MissingLanguagePackException(source, target)
-        val metadataFile = packs.packDirectory(match.id)?.let { File(it, "pack.json") } ?: throw MissingLanguagePackException(source, target)
+        val directory = packs.packDirectory(match.id) ?: throw MissingLanguagePackException(source, target)
+        val metadataFile = File(directory, "pack.json")
+        val format = runCatching { JSONObject(metadataFile.readText()).optString("format") }.getOrDefault("")
+        return if (format == MarianPack.FORMAT) {
+            translateMarian(match.id, directory, metadataFile, text, ensureActive)
+        } else {
+            translateLegacy(match.id, metadataFile, text, ensureActive)
+        }
+    }
+
+    private fun translateLegacy(id: String, metadataFile: File, text: String, ensureActive: () -> Unit): String {
         val fingerprint = InstalledPack.parse(JSONObject(metadataFile.readText())).let { "${it.modelSha256}:${it.vocabSha256}:${it.version}" }
-        val cached = sessions[match.id]
+        val cached = sessions[id]
         val loaded = if (cached?.fingerprint == fingerprint) cached else {
             sessions.values.forEach { it.close() }
             sessions.clear()
-            load(match.id).also { sessions[match.id] = it }
+            marianModels.values.forEach { it.close() }
+            marianModels.clear()
+            load(id).also { sessions[id] = it }
+        }
+        return loaded.translate(text, ensureActive)
+    }
+
+    private fun translateMarian(id: String, directory: File, metadataFile: File, text: String, ensureActive: () -> Unit): String {
+        val metadata = MarianPack.parse(JSONObject(metadataFile.readText()))
+        val fingerprint = metadata.files.joinToString(":") { "${it.name}:${it.sha256}" } + ":${metadata.version}"
+        val cached = marianModels[id]
+        val loaded = if (cached?.fingerprint == fingerprint) cached else {
+            marianModels.values.forEach { it.close() }
+            marianModels.clear()
+            sessions.values.forEach { it.close() }
+            sessions.clear()
+            loadMarian(id, directory, metadata).also { marianModels[id] = it }
         }
         return loaded.translate(text, ensureActive)
     }
@@ -48,6 +81,55 @@ class OfflineTranslator(private val packs: PackManager, context: android.content
     override fun close() {
         sessions.values.forEach { it.close() }
         sessions.clear()
+        marianModels.values.forEach { it.close() }
+        marianModels.clear()
+    }
+
+    private fun loadMarian(id: String, directory: File, metadata: MarianPack): LoadedMarian {
+        val started = System.nanoTime()
+        require(android.os.Build.VERSION.SDK_INT >= metadata.minAndroidApi && android.os.Build.SUPPORTED_ABIS.any { it in metadata.supportedAbis }) {
+            "Installed pack is incompatible with this device"
+        }
+        val tokenizer = com.translatescreen.model.MarianTokenizer(
+            File(directory, "source.spm").readBytes(),
+            File(directory, "vocab.json").readBytes(),
+        )
+        val config = MarianConfig.load(directory)
+        require(config.eosTokenId == tokenizer.eosTokenId && config.vocabSize >= tokenizer.unknownTokenId) {
+            "Tokenizer and model config disagree"
+        }
+        val translator = MarianTranslator(
+            packDir = directory,
+            tokenizer = tokenizer,
+            config = config,
+            lengthPenalty = metadata.lengthPenalty,
+            noRepeatNgram = metadata.noRepeatNgramSize,
+        )
+        telemetry.stage("modelInitialization", (System.nanoTime() - started).coerceAtLeast(0) / 1_000_000)
+        val backend = "ONNX Runtime CPU · MarianMT int8 beam=${metadata.numBeams} · " +
+            "NNAPI evaluated and not used: dynamic KV-cache shapes recompile per step and " +
+            "MatMulInteger coverage is driver-dependent"
+        backendIssue = null
+        return LoadedMarian(metadata, translator, backend)
+    }
+
+    private inner class LoadedMarian(
+        private val metadata: MarianPack,
+        private val translator: MarianTranslator,
+        val backend: String,
+    ) : Closeable {
+        val fingerprint: String = metadata.files.joinToString(":") { "${it.name}:${it.sha256}" } + ":${metadata.version}"
+
+        fun translate(text: String, ensureActive: () -> Unit): String {
+            ensureActive()
+            val result = translator.translate(text)
+            telemetry.stage("mtEncode", result.encodeMs)
+            telemetry.stage("mtBeam", result.beamMs)
+            telemetry.stage("mtTokens", result.outputTokens.toLong())
+            return result.text
+        }
+
+        override fun close() { translator.close() }
     }
 
     private fun load(id: String): LoadedModel {

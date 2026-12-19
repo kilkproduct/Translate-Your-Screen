@@ -68,6 +68,14 @@ android {
         checkDependencies = false
     }
 
+    testOptions {
+        unitTests.all {
+            // Forwarded from the Gradle JVM (-Dmarian.model.dir=...), which the
+            // CI workflow sets after downloading the model release archive.
+            it.systemProperty("marian.model.dir", System.getProperty("marian.model.dir") ?: "")
+        }
+    }
+
     sourceSets {
         getByName("main").jniLibs.directories.add(layout.buildDirectory.dir("rustJniLibs").get().asFile.absolutePath)
     }
@@ -134,6 +142,13 @@ rustAbiTargets.forEach { (abi, triple) ->
     tasks.named("preBuild").configure { dependsOn(taskName) }
 }
 
+configurations.named("testCompileClasspath") {
+    exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
+}
+configurations.named("testRuntimeClasspath") {
+    exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
@@ -160,6 +175,9 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     testImplementation("junit:junit:4.13.2")
+    // Desktop ONNX Runtime for JVM unit tests; the Android artifact cannot
+    // load its natives on the CI host, so it is excluded from test classpaths.
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.20.0")
     androidTestImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

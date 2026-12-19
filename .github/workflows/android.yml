@@ -69,6 +69,16 @@ jobs:
           } > ci-logs/toolchain-versions.txt 2>&1
           cat ci-logs/toolchain-versions.txt
 
+      - name: Fetch translation model for JVM tests
+        id: marian-model
+        run: |
+          mkdir -p ci-logs
+          curl -L --fail --retry 3 -o ci-logs/mt-zh-en.zip https://github.com/CN-Miaos/miaoyi-face-models/releases/download/v1.0/mt-zh-en.zip
+          echo "5fed6e1ccf29058586f73b8e7345ebc41acc447310ae207a27a25b38894997c2  ci-logs/mt-zh-en.zip" | sha256sum -c -
+          unzip -q -o ci-logs/mt-zh-en.zip -d ci-logs/mt-model
+          test -f ci-logs/mt-model/zh-en/encoder_model_int8.onnx
+          echo "dir=$(pwd)/ci-logs/mt-model/zh-en" >> "$GITHUB_OUTPUT"
+
       - name: Run Rust unit tests
         id: rust-tests
         continue-on-error: true
@@ -84,7 +94,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          ./gradlew --no-daemon --stacktrace --warning-mode all testDebugUnitTest 2>&1 | tee ci-logs/android-unit-tests.log
+          ./gradlew --no-daemon --stacktrace --warning-mode all testDebugUnitTest -Dmarian.model.dir="${{ steps.marian-model.outputs.dir }}" 2>&1 | tee ci-logs/android-unit-tests.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then ./scripts/ci-report.sh ci-logs/android-unit-tests.log "Android JVM unit tests"; fi
           exit "$status"
