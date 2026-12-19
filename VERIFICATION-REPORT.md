@@ -129,10 +129,41 @@ readable channel from this environment).
 
 ## 7. CI status
 
-Run `a05ee65` gate line: **`Rust tests=success; JVM tests=success; SDK
-setup=success; lint=success; APK build=success; instrumentation=…`** — all
-four software checks green, including the full20-sentence real-inference suite
-with the ORT-1.20.0 goldens and the redesigned-UI APK.
+**Final run `50526254023` (commit `8a5d4d0`): conclusion = `success` — every
+step green**, i.e. the gate passed with
+
+`Rust tests=success; JVM tests=success; SDK setup=success; lint=success;
+APK build=success; instrumentation=success`
+
+for the first time in this repository's history. That includes:
+
+- Rust unit tests (all three native functions),
+- the full 20-sentence real-weight inference suite against a reference
+  generated **on the same runner, same ORT 1.20.0** (near-tie beams were
+  flipping between runner hosts otherwise),
+- Android lint and the debug APK of the redesigned UI,
+- **emulator instrumentation** (ActivationUiTest) after the workflow took
+  over emulator management directly with a pinned `ANDROID_AVD_HOME`.
+
+Benchmark notice from the green run (CI runner, 4×amd64):
+
+| Metric | Value |
+|---|---|
+| tokenizer load | 495 ms |
+| tokenizer warm median / p95 | <1 ms (0.0 ms reported) |
+| translator (3 sessions) load | 590 ms |
+| translate cold first | 989 ms |
+| **translate warm median** | **175.1 ms — meets the <300 ms target** |
+| translate warm max | 871.9 ms (long 55-step reference-faithful beam) |
+| encode avg / beam avg | 1.9 ms / 233.8 ms over 16.9 steps avg |
+| process peak RSS | 760 MB (JVM + three sessions, x86_64) |
+| heap after translate | 71.4 MB |
+| ORT providers | CPU (desktop test binary; NNAPI not compiled into it — expected for JVM tests) |
+
+Earlier green-software run `a05ee65` measured warm median 155.4 ms; across
+runs the warm median sits at **155–175 ms**, comfortably inside the 300 ms
+target on the runner; warm max 559–872 ms tracks beam length and stays above
+the 500 ms P95 target on the longest inputs (targets, not claims).
 
 **Benchmark notice from that run (CI runner, 4×amd64):**
 
