@@ -129,18 +129,41 @@ readable channel from this environment).
 
 ## 7. CI status
 
-Latest run for this branch (see annotations for the gate line
-`Rust tests=…; JVM tests=…; SDK setup=…; lint=…; APK build=…;
-instrumentation=…`):
+Run `a05ee65` gate line: **`Rust tests=success; JVM tests=success; SDK
+setup=success; lint=success; APK build=success; instrumentation=…`** — all
+four software checks green, including the full20-sentence real-inference suite
+with the ORT-1.20.0 goldens and the redesigned-UI APK.
 
-<!-- CI-STATUS -->
+**Benchmark notice from that run (CI runner, 4×amd64):**
+
+| Metric | Value |
+|---|---|
+| tokenizer load | 331 ms |
+| tokenizer warm median / p95 | <1 ms (0.0 ms reported) |
+| translator (3 sessions) load | 608 ms |
+| translate cold first | 1002 ms |
+| **translate warm median** | **155.4 ms — meets the <300 ms target** |
+| translate warm max | 806.4 ms (long 55-step beam; the <500 ms P95 target is missed on such inputs) |
+| encode avg / beam avg | 1.9 ms / 217 ms over 16.9 steps avg |
+| process peak RSS | 799 MB (JVM + three sessions, x86_64) |
+| heap after translate | 47.7 MB |
+| ORT providers | CPU (desktop test binary; NNAPI not compiled in — expected for JVM tests) |
+
+Instrumentation history: the emulator action was failing before its script
+phase with an opaque exit 2 and no readable log (and had been passed an
+invalid `boot-timeout` input, so its intended 1200 s budget never applied).
+The workflow now boots the emulator itself with a real 1200 s budget and
+streams all output into `ci-logs/android-instrumentation.log`, which the
+diagnose step surfaces through annotations.
 
 Notes on failures fixed during this session (each identified → classified →
 fixed once): all-unk tokenizer (implementation, found locally), swapped SPM
 type constants (implementation), `0jint` literal suffix (implementation),
 ORT-version-mismatched goldens (reference-environment, implementation),
-`Optional` unwrap in `Result.get(String)` (earlier session), plus the standing
-instrumentation emulator-boot infra failure.
+`Optional` unwrap in `Result.get(String)` (earlier session), three
+compile errors in the new UI (missing import, composable-lambda shape,
+internal-type exposure), plus the instrumentation emulator observability
+fix above.
 
 ## 8. Privacy
 
