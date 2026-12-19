@@ -172,7 +172,18 @@ jobs:
           sdkmanager "system-images;android-35;google_apis;x86_64" 2>&1 | tail -5 | tee -a ci-logs/android-instrumentation.log
           img_status=${PIPESTATUS[0]}
           if [ "$img_status" -ne 0 ]; then log "sdkmanager failed with $img_status"; exit 1; fi
+          log "== avd creation =="
+          log "which: sdkmanager=$(command -v sdkmanager || echo MISSING) avdmanager=$(command -v avdmanager || echo MISSING) emulator=$(command -v emulator || echo MISSING) adb=$(command -v adb || echo MISSING)"
+          sdkmanager --list_installed 2>/dev/null | grep -E "system-images|platform-tools|cmdline-tools" | tee -a ci-logs/android-instrumentation.log
           echo no | avdmanager create avd -n ci-avd -k "system-images;android-35;google_apis;x86_64" -f 2>&1 | tee -a ci-logs/android-instrumentation.log
+          avd_status=${PIPESTATUS[1]}
+          avd_list=$(avdmanager list avd 2>&1)
+          echo "$avd_list" | tee -a ci-logs/android-instrumentation.log
+          if [ "$avd_status" -ne 0 ] || ! echo "$avd_list" | grep -q "ci-avd"; then
+            log "AVD creation failed (avdmanager exit=$avd_status)"
+            find "$HOME/.android" -maxdepth 4 -type f 2>/dev/null | head -20 | tee -a ci-logs/android-instrumentation.log
+            exit 1
+          fi
           log "== booting emulator =="
           emulator -avd ci-avd -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none > ci-logs/emulator.log 2>&1 &
           emu_pid=$!
