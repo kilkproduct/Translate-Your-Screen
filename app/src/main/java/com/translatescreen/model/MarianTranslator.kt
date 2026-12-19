@@ -219,7 +219,7 @@ internal class MarianTranslator(
         )
         try {
             decoder.run(firstInputs).use { out ->
-                val firstLogits = readLogits(out[0])
+                val firstLogits = readLogits(out[0] as OnnxTensor)
                 // All beams start from identical first-step logits (HF tiles them).
                 logits = Array(numBeams) { firstLogits[0].copyOf() }
                 val present = decoder.outputNames.filter { it.startsWith("present.") }.sorted()
