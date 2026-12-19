@@ -41,7 +41,7 @@ class MarianInferenceTest {
 
         val reference = fixtures()
         assertTrue(reference.isNotEmpty())
-        MarianTranslator(directory, tokenizer, config, lengthPenalty = 1.0, noRepeatNgram = 3).use { translator ->
+        MarianTranslator(directory, tokenizer, config, lengthPenalty = 1.0, noRepeatNgram = 3, numThreads = 1).use { translator ->
             // One warmup run keeps session initialization out of the first measurement.
             translator.translate(reference.first().first)
             for ((input, expected) in reference) {

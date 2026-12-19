@@ -93,11 +93,12 @@ class MarianTokenizerTest {
     fun diagnosticEncodePipeline() {
         val tokenizer = tokenizer()
         val input = "你好世界"
-        println("DIAG normalize=[" + tokenizer.normalize(input) + "]")
-        println("DIAG sourcePieces=" + tokenizer.sourcePieces(input))
-        println("DIAG encodeSource=" + tokenizer.encodeSource(input).toList())
-        println("DIAG normalizeAbc=[" + tokenizer.normalize("abc") + "]")
-        println("DIAG sourcePiecesAbc=" + tokenizer.sourcePieces("abc"))
+        val dump = "DIAG normalize=[" + tokenizer.normalize(input) + "]"
+            + " sourcePieces=" + tokenizer.sourcePieces(input)
+            + " encodeSource=" + tokenizer.encodeSource(input).toList()
+            + " | abc normalize=[" + tokenizer.normalize("abc") + "]"
+            + " pieces=" + tokenizer.sourcePieces("abc")
+        org.junit.Assert.fail(dump)
     }
 
     @Test
