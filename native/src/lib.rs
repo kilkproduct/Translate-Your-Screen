@@ -93,6 +93,46 @@ fn neighbors(x: usize, y: usize, w: usize, h: usize) -> impl Iterator<Item=(usiz
     let x0=x.saturating_sub(1); let y0=y.saturating_sub(1); let x1=(x+1).min(w-1); let y1=(y+1).min(h-1);
     (y0..=y1).flat_map(move |ny| (x0..=x1).filter_map(move |nx| if nx==x && ny==y { None } else { Some((nx,ny)) }))
 }
+/// Merges layout rectangles that intersect once expanded by `gap` pixels
+/// (strict, matching android.graphics.Rect.intersects on an inset rect).
+/// The first pending rectangle becomes the champion and absorbs every rect it
+/// touches, growing as it goes — the same order-dependent union the pipeline
+/// performed in Kotlin, moved to the native side because it runs every frame
+/// over all detected text regions.
+pub fn merge_regions(rects: &[[i32; 4]], gap: i32) -> Vec<[i32; 4]> {
+    let mut pending: Vec<[i32; 4]> = rects.to_vec();
+    let mut merged: Vec<[i32; 4]> = Vec::with_capacity(pending.len());
+    while !pending.is_empty() {
+        let mut champion = pending.remove(0);
+        loop {
+            let mut absorbed = false;
+            let mut index = 0;
+            while index < pending.len() {
+                let next = pending[index];
+                let touches = champion[0] - gap < next[2]
+                    && next[0] < champion[2] + gap
+                    && champion[1] - gap < next[3]
+                    && next[1] < champion[3] + gap;
+                if touches {
+                    champion[0] = champion[0].min(next[0]);
+                    champion[1] = champion[1].min(next[1]);
+                    champion[2] = champion[2].max(next[2]);
+                    champion[3] = champion[3].max(next[3]);
+                    pending.remove(index);
+                    absorbed = true;
+                } else {
+                    index += 1;
+                }
+            }
+            if !absorbed {
+                break;
+            }
+        }
+        merged.push(champion);
+    }
+    merged
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_translatescreen_pipeline_NativeImageOps_changedRegions<'local>(mut env: JNIEnv<'local>, _class: JClass<'local>, current: JByteArray<'local>, previous: JByteArray<'local>, width: jint, height: jint, tile: jint, threshold: jint) -> JIntArray<'local> {
     let current_bytes = match env.convert_byte_array(&current) { Ok(bytes) => bytes, Err(_) => return JObject::null().into() };
@@ -102,6 +142,23 @@ pub extern "system" fn Java_com_translatescreen_pipeline_NativeImageOps_changedR
     }
     let output = changed_regions(&current_bytes, &previous_bytes, width as usize, height as usize, tile as usize, threshold.max(0) as u32);
     let array = match env.new_int_array(output.len() as jint) { Ok(array) => array, Err(_) => return JObject::null().into() };
+    if env.set_int_array_region(&array, 0, &output).is_err() { return JObject::null().into(); }
+    array
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_translatescreen_pipeline_NativeImageOps_mergeRegions<'local>(mut env: JNIEnv<'local>, _class: JClass<'local>, rects: JIntArray<'local>, gap: jint) -> JIntArray<'local> {
+    let length = match env.get_array_length(&rects) { Ok(len) => len, Err(_) => return JObject::null().into() };
+    if length % 4 != 0 || gap < 0 {
+        return match env.new_int_array(0) { Ok(array) => array, Err(_) => JObject::null().into() };
+    }
+    let mut slice = vec![0jint; length as usize];
+    if env.get_int_array_region(&rects, 0, &mut slice).is_err() {
+        return match env.new_int_array(0) { Ok(array) => array, Err(_) => JObject::null().into() };
+    }
+    let grouped: Vec<[i32; 4]> = slice.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+    let output: Vec<i32> = merge_regions(&grouped, gap).into_iter().flatten().collect();
+    let array = match env.new_int_array(output.len() as jint) { Ok(array) => array, Err(_) => JObject::null().into() };
     if env.set_int_array_region(&array, 0, &output).is_err() { return JObject::null().into(); }
     array
 }
@@ -150,6 +207,29 @@ mod tests {
     }
     #[test]
     fn malformed_input_is_rejected() { assert!(changed_regions(&[0], &[0], 2, 2, 2, 1).is_empty()); }
+    #[test]
+    fn overlapping_rectangles_merge_into_one() {
+        let rects = [[0, 0, 10, 10], [5, 5, 20, 20], [100, 100, 110, 110]];
+        assert_eq!(merge_regions(&rects, 24), vec![[0, 0, 20, 20], [100, 100, 110, 110]]);
+    }
+    #[test]
+    fn merge_gap_is_strictly_less_than_the_distance() {
+        // Horizontal distance of 20 merges with gap 24; distance 30 does not.
+        let close = [[0, 0, 10, 10], [30, 0, 40, 10]];
+        assert_eq!(merge_regions(&close, 24).len(), 1);
+        let far = [[0, 0, 10, 10], [40, 0, 50, 10]];
+        assert_eq!(merge_regions(&far, 24).len(), 2);
+    }
+    #[test]
+    fn champion_grows_while_absorbing_chain_links() {
+        // Each rect only touches the next after the champion has absorbed the previous one.
+        let chain = [[0, 0, 10, 10], [15, 0, 25, 10], [30, 0, 40, 10]];
+        assert_eq!(merge_regions(&chain, 24), vec![[0, 0, 40, 10]]);
+    }
+    #[test]
+    fn empty_input_merges_to_empty() {
+        assert!(merge_regions(&[], 24).is_empty());
+    }
     #[test]
     fn oversized_mask_fails_closed() {
         let mut px=vec![0; 4*4*4]; let mask=vec![1;16];

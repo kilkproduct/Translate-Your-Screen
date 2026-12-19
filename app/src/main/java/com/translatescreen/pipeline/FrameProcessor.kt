@@ -191,14 +191,35 @@ internal class FrameProcessor(
     }
 
     private fun normalizeRegions(input: List<Rect>, width: Int, height: Int): List<Rect> {
-        val expanded = input.map { Rect(it).apply { inset(-96, -64); intersect(0, 0, width, height) } }.toMutableList()
+        val expanded = input.map { Rect(it).apply { inset(-96, -64); intersect(0, 0, width, height) } }
+        val merged = try {
+            val flat = IntArray(expanded.size * 4)
+            expanded.forEachIndexed { index, rect ->
+                flat[index * 4] = rect.left; flat[index * 4 + 1] = rect.top
+                flat[index * 4 + 2] = rect.right; flat[index * 4 + 3] = rect.bottom
+            }
+            val result = NativeImageOps.mergeRegions(flat, 24)
+            check(result.size % 4 == 0) { "native merge returned an odd rectangle count" }
+            result.asList().chunked(4).map { Rect(it[0], it[1], it[2], it[3]) }
+        } catch (error: LinkageError) {
+            kotlinMergedRegions(expanded)
+        } catch (error: IllegalStateException) {
+            kotlinMergedRegions(expanded)
+        }
+        if (merged.size > 12) return listOf(Rect(0, 0, width, height))
+        return merged
+    }
+
+    /** Kotlin parity of the native merge: first rect absorbs every rect it touches. */
+    private fun kotlinMergedRegions(expanded: List<Rect>): List<Rect> {
+        val pending = expanded.map { Rect(it) }.toMutableList()
         val merged = mutableListOf<Rect>()
-        while (expanded.isNotEmpty()) {
-            val current = expanded.removeAt(0)
+        while (pending.isNotEmpty()) {
+            val current = pending.removeAt(0)
             var changed: Boolean
             do {
                 changed = false
-                val iterator = expanded.iterator()
+                val iterator = pending.iterator()
                 while (iterator.hasNext()) {
                     val next = iterator.next()
                     val touching = Rect(current).apply { inset(-24, -24) }
@@ -207,7 +228,6 @@ internal class FrameProcessor(
             } while (changed)
             merged += current
         }
-        if (merged.size > 12) return listOf(Rect(0, 0, width, height))
         return merged
     }
 

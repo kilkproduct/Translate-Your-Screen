@@ -1,0 +1,224 @@
+package com.translatescreen.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.translatescreen.TysApplication
+import com.translatescreen.pipeline.DiagnosticsSnapshot
+import com.translatescreen.pipeline.NativeImageOps
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.util.Locale
+
+/**
+ * Developer mode: real runtime state only — installed models, backend,
+ * pipeline stage status, measured stage latencies, frame counters, memory,
+ * native benchmarks and a privacy-safe export.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var installedPacks by remember { mutableStateOf(emptyList<com.translatescreen.packs.PackStatus>()) }
+    LaunchedEffect(app) {
+        installedPacks = withContext(Dispatchers.IO) { app.packManager.installed() }
+        while (true) {
+            app.telemetry.sampleMemory()
+            delay(1_000)
+        }
+    }
+    var benchmark by remember { mutableStateOf<String?>(null) }
+    var benchmarkRunning by remember { mutableStateOf(false) }
+    val payload = remember { mutableStateOf("") }
+    var exportResult by remember { mutableStateOf<String?>(null) }
+    val documentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(payload.value) }
+                ?: error("Could not open export destination")
+            exportResult = "Diagnostics saved. Screenshots and recognized text are not included."
+        }.onFailure { exportResult = "Export failed: ${it.message ?: "storage error"}" }
+    }
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = TysSpacing.screen, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text("Live runtime diagnostics", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        }
+
+        SectionHeader("Models and backend")
+        if (installedPacks.isEmpty()) {
+            Text("No compatible packs are installed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        installedPacks.forEach { pack ->
+            KeyValueRow(
+                pack.displayName ?: "${languageName(pack.source)} to ${languageName(pack.target)}",
+                "${pack.format} · ${formatBytes(pack.storageBytes)}",
+            )
+        }
+        KeyValueRow("Inference backend", snapshot.activeBackend)
+        KeyValueRow("Accelerators", snapshot.acceleratorAvailability)
+        KeyValueRow("Per-operator placement", "Not exposed by this implementation")
+
+        SectionHeader("Pipeline stages")
+        DiagnosticRow("Screen capture", snapshot.capture)
+        DiagnosticRow("Change detection", snapshot.changeDetection)
+        DiagnosticRow("Text detection", snapshot.textDetection)
+        DiagnosticRow("Recognition", snapshot.recognition)
+        DiagnosticRow("Layout", snapshot.layout)
+        DiagnosticRow("Translation", snapshot.translation)
+        DiagnosticRow("Mask reconstruction", snapshot.reconstruction)
+        DiagnosticRow("Rendering", snapshot.rendering)
+
+        SectionHeader("Performance", caption = "measured, not estimated")
+        DiagnosticRow("Frame pipeline time", "${snapshot.endToEndMs} ms")
+        DiagnosticRow("Effective throughput", "%.1f fps".format(snapshot.framesPerSecond))
+        if (snapshot.stageMs.isEmpty()) {
+            Text("No stage timings recorded yet. Start a translation to populate them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        snapshot.stageMs.toSortedMap().forEach { (name, ms) -> DiagnosticRow("$name latency", "$ms ms") }
+
+        SectionHeader("Frames and memory")
+        DiagnosticRow("Captured / processed / dropped", "${snapshot.framesCaptured} / ${snapshot.framesProcessed} / ${snapshot.framesDropped}")
+        DiagnosticRow("Translated blocks", snapshot.regionsDetected.toString())
+        DiagnosticRow("Current / peak process PSS", "${formatBytes(snapshot.currentRamBytes)} / ${formatBytes(snapshot.peakRamBytes)}")
+        if (snapshot.currentRamBytes > 0) {
+            val ratio = (snapshot.currentRamBytes / (512.0 * 1024 * 1024)).coerceIn(0.0, 1.0)
+            LinearProgressIndicator(progress = { ratio.toFloat() }, modifier = Modifier.fillMaxWidth())
+            Text("Against a 512 MB budget reference", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        if (snapshot.lastError != null) {
+            HorizontalDivider()
+            Text("Runtime issue: ${snapshot.lastError}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+
+        SectionHeader("Native benchmarks")
+        Button(
+            enabled = !benchmarkRunning,
+            onClick = {
+                benchmarkRunning = true
+                scope.launch(Dispatchers.Default) {
+                    try {
+                        val width = 256; val height = 256
+                        val old = ByteArray(width * height * 4)
+                        val changed = old.clone()
+                        for (y in 120..135) for (x in 120..135) changed[(y * width + x) * 4] = 255.toByte()
+                        repeat(3) { NativeImageOps.changedRegions(changed, old, width, height, 32, 18) }
+                        val samples = (0 until 12).map {
+                            val start = System.nanoTime()
+                            val result = NativeImageOps.changedRegions(changed, old, width, height, 32, 18)
+                            check(result.isNotEmpty())
+                            (System.nanoTime() - start) / 1_000_000.0
+                        }.sorted()
+                        val median = samples[samples.size / 2]
+                        withContext(Dispatchers.Main) {
+                            benchmark = "${"%.3f".format(Locale.ROOT, median)} ms median · Rust change detector · synthetic 256x256 RGBA frame, 12 measured runs"
+                            benchmarkRunning = false
+                        }
+                    } catch (error: Exception) {
+                        withContext(Dispatchers.Main) {
+                            benchmark = "Benchmark failed: ${(error.message ?: error.javaClass.simpleName).take(140)}"
+                            benchmarkRunning = false
+                        }
+                    } catch (error: LinkageError) {
+                        withContext(Dispatchers.Main) {
+                            benchmark = "Benchmark unavailable: native Rust library was not loaded"
+                            benchmarkRunning = false
+                        }
+                    }
+                }
+            },
+        ) {
+            if (benchmarkRunning) LoadingIndicator(Modifier.size(18.dp)) else Icon(Icons.Default.Speed, contentDescription = null)
+            Spacer(Modifier.size(8.dp))
+            Text("Run change-detection benchmark")
+        }
+        if (benchmark != null) Text(benchmark!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        HorizontalDivider(Modifier.padding(top = 8.dp))
+        OutlinedButton(onClick = {
+            payload.value = JSONObject().apply {
+                put("format", "tys-diagnostics-v1")
+                put("capturedAt", System.currentTimeMillis())
+                put("capture", snapshot.capture); put("changeDetection", snapshot.changeDetection)
+                put("textDetection", snapshot.textDetection); put("recognition", snapshot.recognition)
+                put("translation", snapshot.translation); put("reconstruction", snapshot.reconstruction); put("rendering", snapshot.rendering)
+                put("activeBackend", snapshot.activeBackend); put("framesCaptured", snapshot.framesCaptured)
+                put("framesProcessed", snapshot.framesProcessed); put("framesDropped", snapshot.framesDropped)
+                put("regionsDetected", snapshot.regionsDetected)
+                put("currentPssBytes", snapshot.currentRamBytes); put("peakPssBytes", snapshot.peakRamBytes)
+                put("endToEndMs", snapshot.endToEndMs)
+                put("stageLatencyMs", JSONObject(snapshot.stageMs))
+                put("containsScreenshots", false); put("containsRecognizedText", false)
+            }.toString(2)
+            exportResult = null
+            documentLauncher.launch("translate-your-screen-diagnostics.json")
+        }) { Text("Export privacy-safe diagnostics") }
+        if (exportResult != null) Text(exportResult!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun DiagnosticRow(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = androidx.compose.ui.Alignment.Top,
+    ) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            value,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 3,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+        )
+    }
+}
