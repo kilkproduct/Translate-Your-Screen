@@ -1,5 +1,7 @@
 package com.translatescreen.model
 
+import com.translatescreen.packs.MarianPack
+import com.translatescreen.packs.MarianPackFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
