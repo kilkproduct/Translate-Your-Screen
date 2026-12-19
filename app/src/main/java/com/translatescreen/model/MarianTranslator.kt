@@ -187,7 +187,8 @@ internal class MarianTranslator(
         for (name in presentNames) {
             val isEncoder = name.contains(".encoder.")
             if (isEncoder != encoderKind) continue
-            val tensor = outputs[name] as? OnnxTensor ?: continue
+            // Result.get(String) returns Optional<OnnxValue>; unwrap before the cast.
+            val tensor = outputs.get(name).orElse(null) as? OnnxTensor ?: continue
             val dims = tensor.info.shape
             val block = (dims[1] * dims[2] * dims[3]).toInt()
             val data = FloatArray(block) // batch row 0, then tiled
@@ -253,7 +254,7 @@ internal class MarianTranslator(
                         logits = readLogits(out[0] as OnnxTensor)
                         var updated = 0
                         for (slot in decPast) {
-                            val tensor = out[slot.name.replace("past_key_values.", "present.")] as? OnnxTensor
+                            val tensor = out.get(slot.name.replace("past_key_values.", "present.")).orElse(null) as? OnnxTensor
                             if (tensor != null) { slot.updateFrom(tensor); updated++ }
                         }
                         require(updated == decPast.size) {

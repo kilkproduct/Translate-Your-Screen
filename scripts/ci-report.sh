@@ -19,7 +19,7 @@ emit() {
 # "<message> / Location: <file> line <n>" blocks for every error, so one
 # failed run can surface the whole error set instead of just the tail.
 kotlin_errors="$(grep -E -B2 -A2 'Location: .*\.kt' "$log" | head -n 240)"
-excerpt="$(grep -E -i -n '(^|[[:space:]])(error|failed|failure|fatal|panicked)(:|[[:space:]]|$)|Caused by:|What went wrong:|^e: |^FAILURE:|tests? failed' "$log" | tail -n 80)"
+excerpt="$(grep -E -i -n -A6 '(^|[[:space:]])(error|failed|failure|fatal|panicked)(:|[[:space:]]|$)|Caused by:|What went wrong:|^e: |^FAILURE:|tests? failed' "$log" | tail -n 240)"
 if [ -n "$kotlin_errors" ]; then
   excerpt="Kotlin compiler diagnostics:
 ${kotlin_errors}
