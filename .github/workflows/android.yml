@@ -159,7 +159,7 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
-          boot-timeout: 1200
+          emulator-boot-timeout: 1200
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
           disable-animations: true
