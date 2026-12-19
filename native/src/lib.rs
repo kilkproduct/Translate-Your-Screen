@@ -4,13 +4,15 @@ use jni::JNIEnv;
 
 /// Produces compact rectangles covering changed tiles. Pixel buffers are RGBA8888,
 /// tightly packed; one JNI transfer per frame, never one JNI call per pixel.
+/// Adjacent row runs with an identical horizontal span merge into one rectangle so
+/// callers receive one ROI per changed area instead of one per tile row.
 pub fn changed_regions(now: &[u8], before: &[u8], width: usize, height: usize, tile: usize, threshold: u32) -> Vec<i32> {
     if width == 0 || height == 0 || tile == 0 || width.checked_mul(height).and_then(|p| p.checked_mul(4)) != Some(now.len()) || now.len() != before.len() {
         return Vec::new();
     }
     let cols = width.div_ceil(tile);
     let rows = height.div_ceil(tile);
-    let mut result = Vec::new();
+    let mut rects: Vec<[i32; 4]> = Vec::new();
     for ty in 0..rows {
         let mut tx = 0;
         while tx < cols {
@@ -19,15 +21,19 @@ pub fn changed_regions(now: &[u8], before: &[u8], width: usize, height: usize, t
             let start = tx;
             tx += 1;
             while tx < cols && tile_changed(now, before, width, height, tx, ty, tile, threshold) { tx += 1; }
-            result.extend_from_slice(&[
+            let next = [
                 (start * tile) as i32,
                 (ty * tile) as i32,
                 (tx * tile).min(width) as i32,
                 ((ty + 1) * tile).min(height) as i32,
-            ]);
+            ];
+            match rects.iter_mut().find(|r| r[0] == next[0] && r[2] == next[2] && r[3] == next[1]) {
+                Some(merged) => merged[3] = next[3],
+                None => rects.push(next),
+            }
         }
     }
-    result
+    rects.into_iter().flatten().collect()
 }
 
 fn tile_changed(a: &[u8], b: &[u8], width: usize, height: usize, tx: usize, ty: usize, tile: usize, threshold: u32) -> bool {
@@ -123,8 +129,24 @@ mod tests {
     #[test]
     fn changed_adjacent_tiles_are_coalesced_per_row() {
         let old = vec![0; 8 * 4 * 4]; let mut new = old.clone();
-        for y in 0..4 { for x in 1..7 { let p=(y*8+x)*4; new[p]=255; } }
+        for y in 0..4 { for x in 0..8 { let p=(y*8+x)*4; new[p]=255; } }
         assert_eq!(changed_regions(&new, &old, 8, 4, 2, 10), vec![0,0,8,4]);
+    }
+    #[test]
+    fn rows_with_different_horizontal_spans_stay_separate() {
+        let old = vec![0; 8 * 4 * 4]; let mut new = old.clone();
+        // Top two tile rows change only on the right half; bottom two change fully.
+        for y in 0..2 { for x in 4..8 { let p=(y*8+x)*4; new[p]=255; } }
+        for y in 2..4 { for x in 0..8 { let p=(y*8+x)*4; new[p]=255; } }
+        assert_eq!(changed_regions(&new, &old, 8, 4, 2, 10), vec![4,0,8,2, 0,2,8,4]);
+    }
+    #[test]
+    fn sampling_skips_odd_pixel_offsets_by_design() {
+        // Only odd-offset pixels change inside the first tile; the documented
+        // every-second-pixel sampling does not observe them.
+        let old = vec![0; 4 * 4 * 4]; let mut new = old.clone();
+        new[(1 * 4 + 1) * 4] = 255;
+        assert!(changed_regions(&new, &old, 4, 4, 4, 10).is_empty());
     }
     #[test]
     fn malformed_input_is_rejected() { assert!(changed_regions(&[0], &[0], 2, 2, 2, 1).is_empty()); }

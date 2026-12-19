@@ -143,7 +143,9 @@ internal class FrameProcessor(
                 if (!tileChanged(current, previous, width, height, tileX, tileY, tile, threshold)) { tileX++; continue }
                 val start = tileX++
                 while (tileX < columns && tileChanged(current, previous, width, height, tileX, tileY, tile, threshold)) tileX++
-                regions += Rect(start * tile, tileY * tile, min(tileX * tile, width), min((tileY + 1) * tile, height))
+                val next = Rect(start * tile, tileY * tile, min(tileX * tile, width), min((tileY + 1) * tile, height))
+                val merged = regions.firstOrNull { it.left == next.left && it.right == next.right && it.bottom == next.top }
+                if (merged != null) merged.bottom = next.bottom else regions += next
             }
         }
         return regions
