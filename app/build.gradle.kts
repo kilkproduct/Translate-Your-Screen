@@ -70,9 +70,11 @@ android {
 
     testOptions {
         unitTests.all {
-            // Forwarded from the Gradle JVM (-Dmarian.model.dir=...), which the
-            // CI workflow sets after downloading the model release archive.
+            // Forwarded from the Gradle JVM (-Dmarian.model.dir=... and
+            // -Dmarian.benchmark.output=...), which the CI workflow sets after
+            // downloading the model release archive.
             it.systemProperty("marian.model.dir", System.getProperty("marian.model.dir") ?: "")
+            it.systemProperty("marian.benchmark.output", System.getProperty("marian.benchmark.output") ?: "")
         }
     }
 

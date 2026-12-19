@@ -1,5 +1,11 @@
 package com.translatescreen.model
 
+/*
+ * Decoding semantics ported from Hugging Face transformers 4.57
+ * (https://github.com/huggingface/transformers), Apache License 2.0,
+ * Copyright 2022 The HuggingFace Team. See licenses/NOTICE.md.
+ */
+
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -62,7 +68,7 @@ internal class MarianTranslator(
     init {
         val options = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(numThreads)
-            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL)
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         }
         try {
             encoder = env.createSession(File(packDir, "encoder_model_int8.onnx").absolutePath, options)

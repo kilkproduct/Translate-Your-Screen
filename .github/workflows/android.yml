@@ -94,7 +94,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          ./gradlew --no-daemon --stacktrace --warning-mode all testDebugUnitTest -Dmarian.model.dir="${{ steps.marian-model.outputs.dir }}" 2>&1 | tee ci-logs/android-unit-tests.log
+          ./gradlew --no-daemon --stacktrace --warning-mode all testDebugUnitTest -Dmarian.model.dir="${{ steps.marian-model.outputs.dir }}" -Dmarian.benchmark.output="$(pwd)/ci-logs/marian-benchmark.json" 2>&1 | tee ci-logs/android-unit-tests.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then ./scripts/ci-report.sh ci-logs/android-unit-tests.log "Android JVM unit tests"; fi
           exit "$status"

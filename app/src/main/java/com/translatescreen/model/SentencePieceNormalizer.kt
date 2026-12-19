@@ -1,5 +1,11 @@
 package com.translatescreen.model
 
+/*
+ * Ported from Google SentencePiece (https://github.com/google/sentencepiece),
+ * Apache License 2.0, Copyright 2017 Google Inc. See licenses/NOTICE.md and
+ * licenses/sentencepiece-Apache-2.0.txt.
+ */
+
 /**
  * SentencePiece precompiled normalizer (nmt_nfkc) — a port of
  * `sentencepiece/src/normalizer.cc`.
