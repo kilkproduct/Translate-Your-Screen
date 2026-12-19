@@ -193,7 +193,13 @@ dependencies {
 
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
+    // OCR for the capture pipeline (dropped by e6a0c70, restored).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+
     testImplementation("junit:junit:4.13.2")
+    // Real org.json for unit tests; the android.jar stub throws.
+    testImplementation("org.json:json:20240303")
     // Desktop ONNX Runtime for JVM unit tests; the Android artifact cannot
     // load its natives on the CI host, so it is excluded from test classpaths.
     testImplementation("com.microsoft.onnxruntime:onnxruntime:1.20.0")
