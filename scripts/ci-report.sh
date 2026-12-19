@@ -15,20 +15,30 @@ emit() {
   echo "::error title=${label} failed::$msg"
 }
 
-# Kotlin compiler diagnostics first: the K2 build-tools reporter prints
-# "<message> / Location: <file> line <n>" blocks for every error, so one
-# failed run can surface the whole error set instead of just the tail.
+# Priority sections so the important detail always survives the size cap:
+# 1) failing tests with their assertion/stack context,
+# 2) Kotlin compiler diagnostics (K2 prints message + Location blocks),
+# 3) a tail of generic error matches as fallback.
+test_failures="$(grep -E -A8 'FAILED$|AssertionError|expected:|ArrayComparisonFailure|Caused by:' "$log" | head -n 160)"
 kotlin_errors="$(grep -E -B2 -A2 'Location: .*\.kt' "$log" | head -n 240)"
-excerpt="$(grep -E -i -n -A6 '(^|[[:space:]])(error|failed|failure|fatal|panicked)(:|[[:space:]]|$)|Caused by:|What went wrong:|^e: |^FAILURE:|tests? failed' "$log" | tail -n 240)"
-if [ -n "$kotlin_errors" ]; then
-  excerpt="Kotlin compiler diagnostics:
-${kotlin_errors}
-
-Log tail:
-${excerpt}"
+general="$(grep -E -i -n '(^|[[:space:]])(error|failed|failure|fatal|panicked)(:|[[:space:]]|$)|Caused by:|What went wrong:|^e: |^FAILURE:|tests? failed' "$log" | tail -n 80)"
+if [ -z "$test_failures$kotlin_errors$general" ]; then
+  general="$(tail -n 40 "$log")"
 fi
-if [ -z "$excerpt" ]; then
-  excerpt="$(tail -n 40 "$log")"
+excerpt=""
+if [ -n "$test_failures" ]; then
+  excerpt="Failing tests and assertions:
+${test_failures}
+"
+fi
+if [ -n "$kotlin_errors" ]; then
+  excerpt="${excerpt}Kotlin compiler diagnostics:
+${kotlin_errors}
+"
+fi
+if [ -n "$general" ]; then
+  excerpt="${excerpt}Log tail:
+${general}"
 fi
 
 # Split into annotation-sized chunks (leave headroom for the title prefix).
