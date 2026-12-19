@@ -384,10 +384,16 @@ class PackManager(context: Context) {
                 require(session.outputNames.any { it.startsWith("present.") }) { "Decoder graph has no KV outputs" }
             }
             OrtEnvironment.getEnvironment().createSession(File(stage, "decoder_with_past_model_int8.onnx").absolutePath, options).use { session ->
-                require("encoder_hidden_states" in session.inputNames && session.inputNames.any { it.startsWith("past_key_values.") }) {
+                // The cached graph takes encoder information only through the
+                // encoder KV cache; it has no encoder_hidden_states input.
+                require("encoder_attention_mask" in session.inputNames && "input_ids" in session.inputNames) {
+                    "decoder_with_past graph is missing encoder_attention_mask or input_ids"
+                }
+                require(session.inputNames.any { it.startsWith("past_key_values.") }) {
                     "decoder_with_past graph does not accept a KV cache"
                 }
                 require("logits" in session.outputNames) { "decoder_with_past graph has no logits output" }
+                require(session.outputNames.any { it.startsWith("present.") }) { "decoder_with_past graph has no KV outputs" }
             }
         } finally {
             options.close()

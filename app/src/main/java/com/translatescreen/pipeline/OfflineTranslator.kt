@@ -125,7 +125,6 @@ class OfflineTranslator(private val packs: PackManager, context: android.content
             val result = translator.translate(text)
             telemetry.stage("mtEncode", result.encodeMs)
             telemetry.stage("mtBeam", result.beamMs)
-            telemetry.stage("mtTokens", result.outputTokens.toLong())
             return result.text
         }
 

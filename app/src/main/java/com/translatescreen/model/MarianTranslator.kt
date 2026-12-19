@@ -240,9 +240,6 @@ internal class MarianTranslator(
                     env, LongBuffer.wrap(LongArray(n * sourceLength) { 1L }), longArrayOf(n.toLong(), sourceLength.toLong())
                 )
                 feed["input_ids"] = OnnxTensor.createTensor(env, LongBuffer.wrap(lastTokens), longArrayOf(n.toLong(), 1))
-                feed["encoder_hidden_states"] = OnnxTensor.createTensor(
-                    env, FloatBuffer.wrap(encoderHidden), longArrayOf(1, sourceLength.toLong(), 512)
-                )
                 for (slot in encPast) feed[slot.name] = slot.toTensor()
                 for (slot in decPast) feed[slot.name] = slot.toTensor()
                 try {
