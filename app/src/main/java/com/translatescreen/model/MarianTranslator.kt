@@ -114,7 +114,7 @@ internal class MarianTranslator(
 
     private fun runEncoder(sourceIds: IntArray, mask: LongArray): FloatArray {
         val shape = longArrayOf(1, sourceIds.size.toLong())
-        OnnxTensor.createTensor(env, LongBuffer.wrap(sourceIds.toLongArray()), shape).use { inputIds ->
+        OnnxTensor.createTensor(env, LongBuffer.wrap(LongArray(sourceIds.size) { sourceIds[it].toLong() }), shape).use { inputIds ->
             OnnxTensor.createTensor(env, LongBuffer.wrap(mask), shape).use { attentionMask ->
                 encoder.run(mapOf("input_ids" to inputIds, "attention_mask" to attentionMask)).use { result ->
                     val tensor = result[0]
