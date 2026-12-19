@@ -79,6 +79,15 @@ jobs:
           test -f ci-logs/mt-model/zh-en/encoder_model_int8.onnx
           echo "dir=$(pwd)/ci-logs/mt-model/zh-en" >> "$GITHUB_OUTPUT"
 
+      - name: Generate runner-local reference goldens
+        # Beam search on int8 graphs has near-tie hypotheses whose winner
+        # differs across CPU hosts; the reference must run on the SAME
+        # machine and ORT version (1.20.0) as the Kotlin test.
+        run: |
+          set -e
+          python3 -m pip install --quiet "onnxruntime==1.20.0" sentencepiece
+          python3 scripts/generate-fixtures.py "${{ steps.marian-model.outputs.dir }}" app/src/test/resources/marian_fixtures.json
+
       - name: Run Rust unit tests
         id: rust-tests
         continue-on-error: true
@@ -189,7 +198,14 @@ jobs:
           emu_pid=$!
           timeout 300 adb wait-for-device 2>> ci-logs/android-instrumentation.log
           wait_status=$?
-          if [ "$wait_status" -ne 0 ]; then log "adb wait-for-device failed ($wait_status)"; tail -c 3000 ci-logs/emulator.log | tee -a ci-logs/android-instrumentation.log; exit 1; fi
+          if [ "$wait_status" -ne 0 ]; then
+            log "adb wait-for-device failed ($wait_status)"
+            log "env: ANDROID_AVD_HOME=${ANDROID_AVD_HOME:-unset} ANDROID_SDK_HOME=${ANDROID_SDK_HOME:-unset} ANDROID_HOME=${ANDROID_HOME:-unset} HOME=$HOME"
+            avdmanager list avd 2>&1 | tail -15 | tee -a ci-logs/android-instrumentation.log
+            find "$HOME/.android" ${ANDROID_AVD_HOME:+"$ANDROID_AVD_HOME"} 2>/dev/null | head -30 | tee -a ci-logs/android-instrumentation.log
+            tail -c 3000 ci-logs/emulator.log | tee -a ci-logs/android-instrumentation.log
+            exit 1
+          fi
           booted=0
           for i in $(seq 1 240); do
             b=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
