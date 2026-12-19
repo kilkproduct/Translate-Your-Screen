@@ -89,9 +89,17 @@ jobs:
             echo "::error title=$1::$msg"
             exit 1
           }
-          python3 -m pip install --quiet --retries 3 "onnxruntime==1.20.0" sentencepiece > /tmp/pip.log 2>&1 \
+          # The runner's default python3 is too new for ORT 1.20.0 wheels;
+          # use a system interpreter that has them (3.11/3.12).
+          REF_PY=$(command -v python3.12 || command -v python3.11 || true)
+          if [ -z "$REF_PY" ]; then
+            echo "::error title=Reference generation::no python3.12/python3.11 on the runner; default python3 is $(python3 -V 2>&1)"
+            exit 1
+          fi
+          "$REF_PY" -m venv /tmp/refvenv > /tmp/pip.log 2>&1 || fail "Reference venv creation failed" /tmp/pip.log
+          /tmp/refvenv/bin/pip install --quiet --retries 3 "onnxruntime==1.20.0" sentencepiece >> /tmp/pip.log 2>&1 \
             || fail "Reference pip install failed" /tmp/pip.log
-          python3 scripts/generate-fixtures.py "${{ steps.marian-model.outputs.dir }}" app/src/test/resources/marian_fixtures.json > /tmp/gen.log 2>&1 \
+          /tmp/refvenv/bin/python scripts/generate-fixtures.py "${{ steps.marian-model.outputs.dir }}" app/src/test/resources/marian_fixtures.json > /tmp/gen.log 2>&1 \
             || fail "Golden generation failed" /tmp/gen.log
           tail -3 /tmp/gen.log
 
