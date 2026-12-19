@@ -12,6 +12,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,15 +26,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -38,20 +47,27 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
@@ -191,7 +207,7 @@ class MainActivity : ComponentActivity() {
                         explainNotifications = false
                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }) { Text("Allow notifications") } },
-                    dismissButton = { androidx.compose.material3.TextButton(onClick = {
+                    dismissButton = { TextButton(onClick = {
                         explainNotifications = false
                         continueActivation()
                     }) { Text("Continue without") } }
@@ -205,7 +221,7 @@ class MainActivity : ComponentActivity() {
                         waitingForOverlay = true
                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                     }) { Text("Continue to permission") } },
-                    dismissButton = { androidx.compose.material3.TextButton(onClick = { explainOverlay = false }) { Text("Not now") } }
+                    dismissButton = { TextButton(onClick = { explainOverlay = false }) { Text("Not now") } }
                 )
             }
         }
@@ -221,12 +237,21 @@ private fun HomeScreen(
     val labels = mapOf("zh" to "Chinese", "en" to "English", "es" to "Spanish")
     val context = LocalContext.current
     val app = context.applicationContext as TysApplication
-    var installed by remember { mutableStateOf(emptyList<PackStatus>()) }
-    LaunchedEffect(Unit) { installed = withContext(Dispatchers.IO) { app.packManager.installed() } }
-    val pairReady = installed.any { it.source == source && it.target == target }
-    val activePairName = "${labels[source]} → ${labels[target]}"
+    var installed by remember { mutableStateOf<List<PackStatus>?>(null) }
+    var packLoadError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        installed = try {
+            withContext(Dispatchers.IO) { app.packManager.installed() }
+        } catch (failure: Exception) {
+            packLoadError = failure.message ?: "Installed packs could not be read"
+            emptyList()
+        }
+    }
+    val loaded = installed
+    val pairReady = loaded?.any { it.source == source && it.target == target } == true
+    val activePairName = "${labels[source]} to ${labels[target]}"
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = TysSpacing.screen, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(TysSpacing.section)) {
-        Card(colors = CardDefaults.cardColors(containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+        Card(colors = CardDefaults.cardColors(containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)) {
             Column(Modifier.fillMaxWidth().padding(TysSpacing.screen), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (active) "Translation is running" else "Translation is off", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 Text(if (active) "Screen capture and local processing are active. Stop from this app or the ongoing notification." else "Choose a language pair, install its pack, then grant capture and overlay access.", style = MaterialTheme.typography.bodyMedium)
@@ -238,11 +263,12 @@ private fun HomeScreen(
                 FilterChip(
                     selected = source == pair.first && target == pair.second,
                     onClick = { if (!active) onPair(pair.first, pair.second) },
-                    label = { Text("${labels[pair.first]}  →  ${labels[pair.second]}") },
+                    label = { Text("${labels[pair.first]} to ${labels[pair.second]}") },
                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null) }
                 )
             }
         }
+        if (loaded == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         Button(
             onClick = if (active) onStop else onStart,
             enabled = active || pairReady,
@@ -251,100 +277,149 @@ private fun HomeScreen(
             Icon(if (active) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
             Spacer(Modifier.size(8.dp)); Text(if (active) "Stop translation" else "Start translation")
         }
-        if (!active && !pairReady) Text("The $activePairName pack is not installed. Packs are never downloaded automatically.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Private by design", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text("Screen frames and recognized text stay on this device. Network access is used only when you explicitly discover or download a language pack.", style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("How overlays work", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text("Android does not let apps rewrite another app's framebuffer. This app composes a touch-through overlay above it; protected content may be unavailable, and textured backgrounds can be imperfectly reconstructed.", style = MaterialTheme.typography.bodySmall)
-            }
-        }
+        if (!active && loaded != null && !pairReady) Text("The $activePairName pack is not installed. Packs are never downloaded automatically.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (packLoadError != null) Text("Installed packs could not be read: $packLoadError", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
+        Text("Private by design", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Screen frames and recognized text stay on this device. Network access is used only when you explicitly discover or download a language pack.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("How overlays work", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Android does not let apps rewrite another app's framebuffer. This app composes a touch-through overlay above it; protected content may be unavailable, and textured backgrounds can be imperfectly reconstructed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (diagnostics.lastError != null) Text("Last issue: ${diagnostics.lastError}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PackScreen(app: TysApplication, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val progress by app.packManager.progress.collectAsState()
     var catalog by remember { mutableStateOf<List<PackEntry>>(emptyList()) }
-    var installed by remember { mutableStateOf(emptyList<PackStatus>()) }
+    var installed by remember { mutableStateOf<List<PackStatus>?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var downloadJob by remember { mutableStateOf<Job?>(null) }
+    var importJob by remember { mutableStateOf<Job?>(null) }
     var pendingRemoval by remember { mutableStateOf<PackStatus?>(null) }
+    var expandedPack by remember { mutableStateOf<String?>(null) }
     val diagnostics by app.telemetry.snapshots.collectAsState()
     val active = diagnostics.capture.startsWith("Active")
+    val busy = loading || importing || progress != null
     suspend fun refresh() { installed = withContext(Dispatchers.IO) { app.packManager.installed() } }
     LaunchedEffect(Unit) { refresh() }
-    Column(modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Text("Packs are separate model downloads. Discovery contacts GitHub Releases only after you tap below.", style = MaterialTheme.typography.bodyMedium)
-        if (active) Text("Stop screen translation before installing or removing a pack.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = {
-            scope.launch {
-                loading = true; error = null
-                try { catalog = app.packManager.discover(); refresh() }
-                catch (failure: kotlinx.coroutines.CancellationException) { throw failure }
-                catch (failure: Exception) { error = failure.message ?: "Could not load pack catalog" }
-                finally { loading = false }
-            }
-        }, enabled = !loading && progress == null) {
-            if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Refresh, null)
-            Spacer(Modifier.size(8.dp)); Text("Check available packs")
-        }
-        if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
-        if (progress != null) DownloadProgressCard(progress!!, onCancel = { downloadJob?.cancel() })
-        if (installed.isNotEmpty()) {
-            Text("Installed", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-            LazyColumn(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(installed, key = { it.id }) { pack ->
-                    Card { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${languageName(pack.source)} → ${languageName(pack.target)}", fontWeight = FontWeight.SemiBold)
-                            Text("${pack.version} · ${formatBytes(pack.storageBytes)}", style = MaterialTheme.typography.bodySmall)
-                        }
-                        OutlinedButton(enabled = !active && progress == null, onClick = { pendingRemoval = pack }) { Icon(Icons.Default.DeleteOutline, "Remove ${pack.id}") }
-                    } }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            importJob = scope.launch {
+                error = null
+                importing = true
+                try {
+                    withContext(Dispatchers.IO) {
+                        app.closeTranslatorIfInitialized()
+                        val pickedName = runCatching {
+                            app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                                val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+                            }
+                        }.getOrNull()
+                        app.packManager.importArchive(uri, pickedName)
+                    }
+                    refresh()
+                    Toast.makeText(app, "Model archive installed", Toast.LENGTH_SHORT).show()
+                } catch (failure: kotlinx.coroutines.CancellationException) {
+                    throw failure
+                } catch (failure: Exception) {
+                    error = failure.message ?: "Import failed"
+                } finally {
+                    importing = false
                 }
             }
+        }
+    }
+    Column(modifier.fillMaxSize().padding(horizontal = TysSpacing.screen, vertical = 12.dp)) {
+        Text("Packs are separate model files. The catalog is fetched from GitHub Releases only when you ask, and an archive import reads only the file you pick.", style = MaterialTheme.typography.bodyMedium)
+        if (active) Text("Stop screen translation before installing or removing a pack.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(12.dp))
+        ButtonGroup(Modifier.fillMaxWidth()) {
+            Button(
+                onClick = {
+                    scope.launch {
+                        loading = true; error = null
+                        try { catalog = app.packManager.discover(); refresh() }
+                        catch (failure: kotlinx.coroutines.CancellationException) { throw failure }
+                        catch (failure: Exception) { error = failure.message ?: "Could not load pack catalog" }
+                        finally { loading = false }
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.weight(1f),
+            ) {
+                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Refresh, null)
+                Spacer(Modifier.size(8.dp)); Text("Check packs")
+            }
+            OutlinedButton(
+                onClick = { importLauncher.launch(arrayOf("*/*")) },
+                enabled = !busy,
+                modifier = Modifier.weight(1f),
+            ) {
+                if (importing) LoadingIndicator(Modifier.size(18.dp)) else Icon(Icons.Default.Add, null)
+                Spacer(Modifier.size(8.dp)); Text("Import archive")
+            }
+        }
+        if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+        if (importing) Text("Reading the archive, checking every file, and starting the model...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        if (progress != null) DownloadProgressCard(progress!!, onCancel = { downloadJob?.cancel() })
+        if (installed == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+        if (!installed.isNullOrEmpty()) {
+            Text("Installed", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            LazyColumn(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(installed!!, key = { it.id }) { pack ->
+                    InstalledPackRow(
+                        pack = pack,
+                        expanded = expandedPack == pack.id,
+                        onToggle = { expandedPack = if (expandedPack == pack.id) null else pack.id },
+                        onRemove = { pendingRemoval = pack },
+                        removeEnabled = !active && !busy,
+                    )
+                }
+            }
+        }
+        if (installed != null && installed!!.isEmpty()) {
+            Text("No packs installed yet. Check the catalog above or import a model archive from storage.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
         }
         Text("Available", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
         if (catalog.isEmpty() && !loading) Text("No packs loaded. The project has no release catalog unless a packs-index.json and pack archives are published in GitHub Releases.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(catalog, key = { it.id }) { entry ->
-                Card { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("${languageName(entry.source)} → ${languageName(entry.target)}", fontWeight = FontWeight.SemiBold)
-                        Text("${entry.version} · ${formatBytes(entry.bytes)}", style = MaterialTheme.typography.bodySmall)
-                    }
-                    Button(enabled = progress == null && !loading && !active, onClick = {
-                        downloadJob = scope.launch {
-                            error = null
-                            try { app.packManager.install(entry); refresh() }
-                            catch (failure: kotlinx.coroutines.CancellationException) { throw failure }
-                            catch (failure: Exception) { error = failure.message ?: "Pack installation failed" }
+                Card {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${languageName(entry.source)} to ${languageName(entry.target)}", fontWeight = FontWeight.SemiBold)
+                            Text("${entry.version} · ${formatBytes(entry.bytes)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                    }) { Icon(Icons.Default.Download, "Download ${entry.id}") }
-                } }
+                        Button(enabled = !busy && !active, onClick = {
+                            downloadJob = scope.launch {
+                                error = null
+                                try { app.packManager.install(entry); refresh() }
+                                catch (failure: kotlinx.coroutines.CancellationException) { throw failure }
+                                catch (failure: Exception) { error = failure.message ?: "Pack installation failed" }
+                            }
+                        }) { Icon(Icons.Default.Download, "Download ${entry.id}") }
+                    }
+                }
             }
         }
     }
     if (pendingRemoval != null) AlertDialog(
         onDismissRequest = { pendingRemoval = null },
         title = { Text("Remove language pack?") },
-        text = { Text("${languageName(pendingRemoval!!.source)} → ${languageName(pendingRemoval!!.target)} will be removed from this device.") },
-        confirmButton = { Button(enabled = !active && progress == null, onClick = {
+        text = { Text("${languageName(pendingRemoval!!.source)} to ${languageName(pendingRemoval!!.target)} will be removed from this device.") },
+        confirmButton = { Button(enabled = !active && !busy, onClick = {
             val id = pendingRemoval!!.id
             pendingRemoval = null
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) { app.closeTranslatorIfInitialized(); app.packManager.remove(id) }
+                    expandedPack = null
                     refresh()
                 } catch (failure: kotlinx.coroutines.CancellationException) { throw failure }
                 catch (failure: Exception) { error = failure.message ?: "Could not remove pack" }
@@ -355,25 +430,84 @@ private fun PackScreen(app: TysApplication, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun InstalledPackRow(pack: PackStatus, expanded: Boolean, onToggle: () -> Unit, onRemove: () -> Unit, removeEnabled: Boolean) {
+    Card {
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(pack.displayName ?: "${languageName(pack.source)} to ${languageName(pack.target)}", fontWeight = FontWeight.SemiBold)
+                    Text(pack.version, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(onClick = onToggle) {
+                    Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, contentDescription = if (expanded) "Hide details" else "Show details")
+                }
+                if (removeEnabled) IconButton(onClick = onRemove) {
+                    Icon(Icons.Default.Delete, contentDescription = "Remove ${pack.id}", tint = MaterialTheme.colorScheme.error)
+                }
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DetailRow("Format", pack.format)
+                    DetailRow("Storage", formatBytes(pack.storageBytes))
+                    DetailRow("Engine", engineDescription(pack.format))
+                    if (pack.format == "tys-marian-mt-v1") {
+                        DetailRow("Decoding", "Beam search with 6 beams, length penalty 1.0 and no-repeat 3-grams")
+                    } else {
+                        DetailRow("Decoding", "Greedy single pass with a 256 token cap")
+                    }
+                    Text(pack.id, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(4.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(2f), textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+private fun engineDescription(format: String) = when (format) {
+    "tys-marian-mt-v1" -> "MarianMT int8 ONNX on the ONNX Runtime CPU execution provider"
+    else -> "Single-pass ONNX wordpiece model on the ONNX Runtime CPU execution provider"
+}
+
+@Composable
 private fun DownloadProgressCard(progress: DownloadProgress, onCancel: () -> Unit) {
     val fraction = if (progress.total > 0) (progress.received.toFloat() / progress.total).coerceIn(0f, 1f) else 0f
     Card(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Downloading ${progress.id} · ${formatBytes(progress.received)} / ${formatBytes(progress.total)}")
+            val action = if (progress.id == "import") "Preparing import" else "Downloading ${progress.id}"
+            Text("$action · ${formatBytes(progress.received)} of ${formatBytes(progress.total)}")
             LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
             OutlinedButton(onClick = onCancel) { Text("Cancel download") }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsScreen(mode: ThemeMode, developerEnabled: Boolean, onMode: (ThemeMode) -> Unit, onDeveloper: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(TysSpacing.screen), verticalArrangement = Arrangement.spacedBy(TysSpacing.section)) {
         Text("Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeMode.entries.forEach { option -> FilterChip(selected = mode == option, onClick = { onMode(option) }, label = { Text(option.name.lowercase().replaceFirstChar { it.titlecase() }) }) }
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            ThemeMode.entries.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = mode == option,
+                    onClick = { onMode(option) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = ThemeMode.entries.size),
+                ) { Text(option.name.lowercase().replaceFirstChar { it.titlecase() }) }
+            }
         }
-        Divider()
+        HorizontalDivider()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Developer mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -381,7 +515,7 @@ private fun SettingsScreen(mode: ThemeMode, developerEnabled: Boolean, onMode: (
             }
             Switch(checked = developerEnabled, onCheckedChange = onDeveloper)
         }
-        Divider()
+        HorizontalDivider()
         Text("Translation preferences", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("Frame sampling and tile sensitivity use conservative built-in defaults. Automatic pack downloads are disabled.", style = MaterialTheme.typography.bodyMedium)
         Text("Privacy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -401,17 +535,18 @@ private fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication, 
     var benchmark by remember { mutableStateOf<String?>(null) }
     val payload = remember { mutableStateOf("") }
     var exportResult by remember { mutableStateOf<String?>(null) }
-    val documentLauncher = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val documentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) runCatching {
             context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(payload.value) } ?: error("Could not open export destination")
             exportResult = "Diagnostics saved. Screenshots and recognized text are not included."
         }.onFailure { exportResult = "Export failed: ${it.message ?: "storage error"}" }
     }
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(TysSpacing.screen), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Live runtime diagnostics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("Installed language models", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         if (installedPacks.isEmpty()) Text("No compatible packs are installed.", style = MaterialTheme.typography.bodySmall)
-        installedPacks.forEach { pack -> DiagnosticRow("${languageName(pack.source)} → ${languageName(pack.target)}", "${pack.version} · ${formatBytes(pack.storageBytes)}") }
+        installedPacks.forEach { pack -> DiagnosticRow(pack.displayName ?: "${languageName(pack.source)} to ${languageName(pack.target)}", "${pack.format} · ${formatBytes(pack.storageBytes)}") }
+        HorizontalDivider()
         DiagnosticRow("Screen capture", snapshot.capture)
         DiagnosticRow("Change detection", snapshot.changeDetection)
         DiagnosticRow("Text detection", snapshot.textDetection)
@@ -430,6 +565,7 @@ private fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication, 
         DiagnosticRow("CPU utilization", "Not sampled")
         DiagnosticRow("GPU/NPU utilization", "Not exposed by this implementation")
         if (snapshot.lastError != null) Text("Runtime issue: ${snapshot.lastError}", color = MaterialTheme.colorScheme.error)
+        HorizontalDivider()
         Button(onClick = {
             scope.launch(Dispatchers.Default) {
                 try {
@@ -443,7 +579,7 @@ private fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication, 
                         check(result.isNotEmpty()); (System.nanoTime() - start) / 1_000_000.0
                     }.sorted()
                     val median = samples[samples.size / 2]
-                    withContext(Dispatchers.Main) { benchmark = "${"%.3f".format(Locale.ROOT, median)} ms median · Rust change detector · synthetic 256×256 RGBA frame, 12 measured runs" }
+                    withContext(Dispatchers.Main) { benchmark = "${"%.3f".format(Locale.ROOT, median)} ms median · Rust change detector · synthetic 256x256 RGBA frame, 12 measured runs" }
                 } catch (error: Exception) {
                     withContext(Dispatchers.Main) { benchmark = "Benchmark failed: ${(error.message ?: error.javaClass.simpleName).take(140)}" }
                 } catch (error: LinkageError) {

@@ -145,11 +145,16 @@ rustAbiTargets.forEach { (abi, triple) ->
     tasks.named("preBuild").configure { dependsOn(taskName) }
 }
 
-configurations.named("testCompileClasspath") {
-    exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
-}
-configurations.named("testRuntimeClasspath") {
-    exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
+// The desktop ONNX Runtime replaces the Android artifact on unit-test
+// classpaths; the Android natives cannot load on the CI host. AGP creates
+// these configurations lazily, so match them instead of named().
+listOf(
+    "testDebugCompileClasspath", "testReleaseCompileClasspath",
+    "testDebugRuntimeClasspath", "testReleaseRuntimeClasspath",
+).forEach { configurationName ->
+    configurations.matching { it.name == configurationName }.configureEach {
+        exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
+    }
 }
 
 dependencies {
