@@ -2,7 +2,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    // AGP 9 compiles Kotlin with its built-in toolchain; the external
+    // org.jetbrains.kotlin.android plugin cannot apply against AGP 9.
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
