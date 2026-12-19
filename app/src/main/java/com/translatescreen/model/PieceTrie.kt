@@ -57,7 +57,7 @@ internal class PieceTrie private constructor(
     }
 
     private fun slotFor(edge: Int): Int {
-        var hash = edge * 0x9E3779B9
+        var hash = edge * 0x9E3779B9.toInt()
         hash = hash xor (hash ushr 15)
         return (hash ushr 1) and mask
     }
@@ -101,7 +101,7 @@ internal class PieceTrie private constructor(
             val mask = capacity - 1
             for ((edgeKey, child) in children) {
                 val edge = edgeKey.toInt()
-                var hash = edge * 0x9E3779B9
+                var hash = edge * 0x9E3779B9.toInt()
                 hash = hash xor (hash ushr 15)
                 var index = (hash ushr 1) and mask
                 while (slots[index] != 0L) index = (index + 1) and mask
