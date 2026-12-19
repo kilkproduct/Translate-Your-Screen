@@ -25,6 +25,14 @@ class MarianTokenizerTest {
         return MarianTokenizer(File(dir, "source.spm").readBytes(), File(dir, "vocab.json").readBytes())
     }
 
+    private data class Fixture(
+        val input: String,
+        val srcIds: IntArray,
+        val output: String,
+        val outputIds: IntArray,
+        val srcPieces: List<String>,
+    )
+
     private fun fixtures(): List<Fixture> {
         val stream = checkNotNull(javaClass.classLoader.getResourceAsStream("marian_fixtures.json")) {
             "marian_fixtures.json is missing from test resources"
@@ -42,14 +50,6 @@ class MarianTokenizerTest {
             )
         )
     }
-
-    private data class Fixture(
-        val input: String,
-        val srcIds: IntArray,
-        val output: String,
-        val outputIds: IntArray,
-        val srcPieces: List<String>,
-    )
 
     @Test
     fun sourcePieceSegmentationMatchesSentencePieceReference() {

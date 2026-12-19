@@ -119,6 +119,19 @@ jobs:
           if [ "$status" -ne 0 ]; then ./scripts/ci-report.sh ci-logs/assemble-debug.log "Debug APK assembly"; fi
           exit "$status"
 
+      - name: Prepare KVM for the emulator
+        id: kvm
+        if: steps.assemble.outcome == 'success'
+        run: |
+          id; groups
+          if [ -e /dev/kvm ]; then
+            ls -l /dev/kvm
+            sudo chmod a+rw /dev/kvm || true
+            ls -l /dev/kvm
+          else
+            echo "::warning::/dev/kvm is missing; the emulator will fall back to software acceleration"
+          fi
+
       - name: Run emulator instrumentation tests
         id: instrumentation
         if: steps.assemble.outcome == 'success'
@@ -127,9 +140,9 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
-          boot-timeout: 900
+          boot-timeout: 1200
           target: google_apis
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
           disable-animations: true
           script: |
             set +e
