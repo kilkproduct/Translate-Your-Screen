@@ -40,14 +40,16 @@ internal class SentencePieceNormalizer(
         if (removeExtraWhitespaces) {
             while (rest < bytes.size) {
                 val prefix = normalizePrefix(bytes, rest)
-                if (prefix.text != SPACE) break
+                if (!prefix.text.contentEquals(ASCII_SPACE_BYTES)) break
                 rest += prefix.consumed
             }
             if (rest >= bytes.size) return ""
         }
 
+        // kSpaceSymbol: U+2581 when escape_whitespaces (default), else ASCII.
+        val symbol = if (escapeWhitespaces) SPACE_SYMBOL_BYTES else ASCII_SPACE_BYTES
         val out = java.io.ByteArrayOutputStream()
-        fun addSpace() { out.write(SPACE_BYTES, 0, SPACE_BYTES.size) }
+        fun addSpace() { out.write(symbol, 0, symbol.size) }
         if (!treatWhitespaceAsSuffix && addDummyPrefix) addSpace()
 
         var isPrevSpace = removeExtraWhitespaces
@@ -71,15 +73,15 @@ internal class SentencePieceNormalizer(
         var raw = out.toByteArray()
         if (removeExtraWhitespaces) {
             var end = raw.size
-            while (end >= SPACE_BYTES.size && raw.copyOfRange(end - SPACE_BYTES.size, end).contentEquals(SPACE_BYTES)) {
-                end -= SPACE_BYTES.size
+            while (end >= symbol.size && raw.copyOfRange(end - symbol.size, end).contentEquals(symbol)) {
+                end -= symbol.size
             }
             raw = raw.copyOf(end)
         }
         if (treatWhitespaceAsSuffix && addDummyPrefix) {
-            val merged = ByteArray(raw.size + SPACE_BYTES.size)
+            val merged = ByteArray(raw.size + symbol.size)
             raw.copyInto(merged)
-            SPACE_BYTES.copyInto(merged, raw.size)
+            symbol.copyInto(merged, raw.size)
             return String(merged, Charsets.UTF_8)
         }
         return String(raw, Charsets.UTF_8)
@@ -117,8 +119,8 @@ internal class SentencePieceNormalizer(
 
     companion object {
         private const val MAX_TRIE_RESULTS = 32 // Normalizer::kMaxTrieResultsSize
-        private val SPACE = " "
-        private val SPACE_BYTES = byteArrayOf(' '.code.toByte())
+        private val ASCII_SPACE_BYTES = byteArrayOf(' '.code.toByte())
+        private val SPACE_SYMBOL_BYTES = byteArrayOf(0xE2.toByte(), 0x96.toByte(), 0x81.toByte()) // U+2581
         private val REPLACEMENT_CHAR = byteArrayOf(0xEF.toByte(), 0xBF.toByte(), 0xBD.toByte())
 
         /** First UTF-8 sequence length of the byte at `p` (`string_util::OneCharLen`). */
