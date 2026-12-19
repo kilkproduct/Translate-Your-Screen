@@ -15,7 +15,17 @@ emit() {
   echo "::error title=${label} failed::$msg"
 }
 
+# Kotlin compiler diagnostics first: they name file:line for every error, so
+# one failed run can surface the whole error set instead of just the tail.
+kotlin_errors="$(grep -E '^e: ' "$log" | head -n 60)"
 excerpt="$(grep -E -i -n '(^|[[:space:]])(error|failed|failure|fatal|panicked)(:|[[:space:]]|$)|Caused by:|What went wrong:|^e: |^FAILURE:|tests? failed' "$log" | tail -n 80)"
+if [ -n "$kotlin_errors" ]; then
+  excerpt="Kotlin compiler diagnostics:
+${kotlin_errors}
+
+Log tail:
+${excerpt}"
+fi
 if [ -z "$excerpt" ]; then
   excerpt="$(tail -n 40 "$log")"
 fi

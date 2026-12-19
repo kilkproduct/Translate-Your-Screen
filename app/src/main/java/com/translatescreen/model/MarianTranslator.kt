@@ -99,7 +99,7 @@ internal class MarianTranslator(
         val result = beamSearch(sourceLength, mask, encoderHidden)
         val beamMs = (System.nanoTime() - beamStart) / 1_000_000
         return MarianTranslation(
-            text = tokenizer.decode(result),
+            text = tokenizer.decode(result.tokens),
             encodeMs = encodeMs,
             beamMs = beamMs,
             steps = result.steps,

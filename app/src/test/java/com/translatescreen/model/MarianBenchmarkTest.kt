@@ -128,6 +128,9 @@ class MarianBenchmarkTest {
             entries.forEachIndexed { index, (key, value) ->
                 val rendered = when (value) {
                     is String -> "\"${value.replace("\"", "\\\"")}\""
+                    is List<*> -> value.joinToString(prefix = "[", postfix = "]") { element ->
+                        "\"${element.toString().replace("\"", "\\\"")}\""
+                    }
                     else -> value.toString()
                 }
                 append("  \"$key\": $rendered")
