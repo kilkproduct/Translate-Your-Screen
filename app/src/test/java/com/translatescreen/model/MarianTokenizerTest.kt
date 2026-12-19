@@ -2,6 +2,7 @@ package com.translatescreen.model
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
@@ -88,10 +89,11 @@ class MarianTokenizerTest {
     }
 
     @Test
-    fun normalizationIsStableForAsciiAndFullwidthInput() {
+    fun normalizationAddsDummyPrefixAndFoldsFullwidthForms() {
         val tokenizer = tokenizer()
-        // nmt_nfkc folds fullwidth forms; dummy prefix marks the start.
+        // nmt_nfkc folds fullwidth forms to ASCII and prepends the dummy prefix.
+        assertTrue(tokenizer.normalize("abc").startsWith("\u2581"))
         assertEquals("abc", tokenizer.normalize("abc").removePrefix("\u2581"))
-        assertEquals("ＡＢＣ", "\u2581" + tokenizer.normalize("ＡＢＣ").removePrefix("\u2581"))
+        assertEquals("ABC", tokenizer.normalize("ＡＢＣ").removePrefix("\u2581"))
     }
 }
