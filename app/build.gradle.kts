@@ -118,12 +118,15 @@ rustAbiTargets.forEach { (abi, triple) ->
     val abiUnderscore = abi.replace('-', '_')
     val tripleUnderscore = triple.replace('-', '_')
     val outputSo = layout.buildDirectory.file("rustJniLibs/$abi/libtys_core.so")
+    val cargoManifest = rootProject.file("native/Cargo.toml")
+    val cargoSrc = rootProject.file("native/src")
+    val cargoTargetDir = File(rootProject.projectDir, "native/target")
     tasks.register<Exec>(taskName) {
         group = "build"
         description = "Builds the Rust core shared library for $abi"
-        workingDir = projectDir
-        commandLine("cargo", "build", "--release", "--target", triple, "--manifest-path", "native/Cargo.toml")
-        inputs.files(fileTree("native/src") { include("**/*.rs") }, file("native/Cargo.toml"))
+        workingDir = rootProject.projectDir
+        commandLine("cargo", "build", "--release", "--target", triple, "--manifest-path", cargoManifest.absolutePath)
+        inputs.files(fileTree(cargoSrc) { include("**/*.rs") }, cargoManifest)
         outputs.file(outputSo)
         doFirst {
             val clang = findNdkClang(triple, 26)
@@ -131,7 +134,7 @@ rustAbiTargets.forEach { (abi, triple) ->
             environment("CC_$tripleUnderscore", clang)
         }
         doLast {
-            val built = file("native/target/$triple/release/libtys_core.so")
+            val built = File(cargoTargetDir, "$triple/release/libtys_core.so")
             check(built.isFile) { "cargo did not produce $built" }
             val out = outputSo.get().asFile
             out.parentFile.mkdirs()
