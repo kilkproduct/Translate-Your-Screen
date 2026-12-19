@@ -157,8 +157,16 @@ jobs:
         run: |
           if [ -f ci-logs/android-instrumentation.log ]; then
             ./scripts/ci-report.sh ci-logs/android-instrumentation.log "Emulator instrumentation"
+            # Always surface the raw tail: pattern-based excerpts can miss it.
+            tail -c 3500 ci-logs/android-instrumentation.log | sed 's/^/  /' > /tmp/instr-tail.txt
+            {
+              echo "::error title=Emulator instrumentation log tail::"
+              sed 's/%/%25/g; s/\r/%0D/g; s/\n/%0A/g' /tmp/instr-tail.txt
+            }
           else
             echo "::error title=Emulator instrumentation::Step failed before the test script ran (emulator boot). /dev/kvm: $(ls -l /dev/kvm 2>&1 || echo missing). KVM accel: $(grep -c -E 'kvm_intel|kvm_amd' /proc/modules 2>/dev/null || echo unknown)."
+            if [ -d "$HOME/.android" ]; then ls -la "$HOME/.android" >&2 || true; fi
+            df -h >&2 || true
           fi
 
       - name: Collect failure diagnostics
