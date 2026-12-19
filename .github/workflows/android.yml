@@ -117,6 +117,7 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
+          boot-timeout: 900
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
@@ -126,6 +127,16 @@ jobs:
             status=${PIPESTATUS[0]}
             if [ "$status" -ne 0 ]; then ./scripts/ci-report.sh ci-logs/android-instrumentation.log "Emulator instrumentation"; fi
             exit "$status"
+
+      - name: Diagnose instrumentation failure
+        if: always() && steps.instrumentation.outcome == 'failure'
+        shell: bash
+        run: |
+          if [ -f ci-logs/android-instrumentation.log ]; then
+            ./scripts/ci-report.sh ci-logs/android-instrumentation.log "Emulator instrumentation"
+          else
+            echo "::error title=Emulator instrumentation::Step failed before the test script ran (emulator boot). /dev/kvm: $(ls -l /dev/kvm 2>&1 || echo missing). KVM accel: $(grep -c -E 'kvm_intel|kvm_amd' /proc/modules 2>/dev/null || echo unknown)."
+          fi
 
       - name: Collect failure diagnostics
         if: always()
@@ -200,11 +211,11 @@ jobs:
       - name: Summarize checks and fail if any required check failed
         if: always()
         env:
-          RUST_TESTS: ${{ steps.rust-tests.outcome }}
-          JVM_TESTS: ${{ steps.unit-tests.outcome }}
+          RUST_TESTS: ${{ steps['rust-tests'].outcome }}
+          JVM_TESTS: ${{ steps['unit-tests'].outcome }}
           ANDROID_LINT: ${{ steps.lint.outcome }}
           APK_BUILD: ${{ steps.assemble.outcome }}
-          ANDROID_SDK_SETUP: ${{ steps.android-sdk.outcome }}
+          ANDROID_SDK_SETUP: ${{ steps['android-sdk'].outcome }}
           INSTRUMENTATION: ${{ steps.instrumentation.outcome }}
         run: |
           {
@@ -221,6 +232,7 @@ jobs:
             echo 'The debug APK (when assembly succeeds) and diagnostics are uploaded as workflow artifacts for 14 days.'
           } >> "$GITHUB_STEP_SUMMARY"
           if [[ "$RUST_TESTS" != success || "$JVM_TESTS" != success || "$ANDROID_SDK_SETUP" != success || "$ANDROID_LINT" != success || "$APK_BUILD" != success || ( "$INSTRUMENTATION" != success && "$INSTRUMENTATION" != skipped ) ]]; then
+            echo "::error title=Required check failed::Rust tests=$RUST_TESTS; JVM tests=$JVM_TESTS; SDK setup=$ANDROID_SDK_SETUP; lint=$ANDROID_LINT; APK build=$APK_BUILD; instrumentation=$INSTRUMENTATION"
             echo 'One or more required checks failed. Download the create-app-diagnostics artifact and inspect ci-logs/failure-diagnostics.txt and the full task logs.' >&2
             exit 1
           fi
