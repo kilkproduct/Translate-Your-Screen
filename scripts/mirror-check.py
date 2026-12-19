@@ -313,7 +313,7 @@ def normalize(text):
     return raw.decode("utf-8")
 
 # ------------------------------------------------- SentencePieceModel.kt
-TYPE_NORMAL, TYPE_USER_DEFINED, TYPE_UNUSED = 1, 4, 5
+TYPE_NORMAL, TYPE_USER_DEFINED, TYPE_UNUSED = 1, 5, 4  # ModelProto enum: UNUSED=4, USER_DEFINED=5
 UNK_PENALTY, SCORE_RESET = 10.0, 100000.0
 PIECE_TO_ID = {}
 for i, p in enumerate(PIECES):

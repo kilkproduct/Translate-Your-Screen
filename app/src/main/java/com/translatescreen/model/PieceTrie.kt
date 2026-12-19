@@ -70,7 +70,11 @@ internal class PieceTrie private constructor(
             var leaves = IntArray(64) { -1 }
             fun ensureLeafCapacity(node: Int) {
                 if (node >= leaves.size) {
+                    val previous = leaves.size
+                    // copyOf pads with 0, which would read as vocabulary id 0
+                    // (<unk>); refill the extension with the -1 empty sentinel.
                     leaves = leaves.copyOf(maxOf(leaves.size * 2, node + 1))
+                    for (i in previous until leaves.size) leaves[i] = -1
                 }
             }
             for ((id, piece) in pieces.withIndex()) {

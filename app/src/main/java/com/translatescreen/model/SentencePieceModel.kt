@@ -151,9 +151,10 @@ internal class SentencePieceModel(modelBytes: ByteArray) {
     )
 
     private companion object {
+        // ModelProto.SentencePiece.Type: NORMAL=1 UNKNOWN=2 CONTROL=3 UNUSED=4 USER_DEFINED=5
         const val TYPE_NORMAL = 1
-        const val TYPE_USER_DEFINED = 4
-        const val TYPE_UNUSED = 5
+        const val TYPE_USER_DEFINED = 5
+        const val TYPE_UNUSED = 4
         const val UNK_PENALTY = 10.0f
         const val SCORE_RESET = 100000.0f
 
