@@ -11,8 +11,9 @@ package com.translatescreen.model
  *
  * This is a direct port of the search routines from sentencepiece's vendored
  * `third_party/darts_clone/darts.h` (`commonPrefixSearch` and `traverse`),
- * which are the only trie entry points used by the normalizer and the unigram
- * model. Units keep their serialized 32-bit bit patterns:
+ * used by the normalizer over the model's `precompiled_charsmap` trie. (The
+ * unigram encoder trie is not serialized — see [PieceTrie].) Units keep their
+ * serialized 32-bit bit patterns:
  *
  *  - bit 8: leaf flag
  *  - bits 0..7 + bit 31: label

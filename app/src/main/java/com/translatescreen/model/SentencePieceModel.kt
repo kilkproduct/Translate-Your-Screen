@@ -26,7 +26,7 @@ internal class SentencePieceModel(modelBytes: ByteArray) {
     private val unkId: Int
     private val minScore: Float
     private val normalizer: SentencePieceNormalizer
-    private val trie: DartsTrie
+    private val trie: PieceTrie
 
     init {
         val parsed = parseModelProto(modelBytes)
@@ -52,7 +52,9 @@ internal class SentencePieceModel(modelBytes: ByteArray) {
             escapeWhitespaces = parsed.escapeWhitespaces,
             treatWhitespaceAsSuffix = parsed.treatWhitespaceAsSuffix,
         )
-        trie = DartsTrie(parsed.trieUnits)
+        // The unigram trie is not part of the model file: sentencepiece
+        // builds it from the piece strings at load (unigram_model.cc BuildTrie).
+        trie = PieceTrie.build(pieces)
     }
 
     /** Normalizes [text] the way the reference `SentencePieceProcessor` does. */
@@ -142,7 +144,6 @@ internal class SentencePieceModel(modelBytes: ByteArray) {
         val scores: FloatArray,
         val types: IntArray,
         val charsmap: ByteArray,
-        val trieUnits: IntArray,
         val addDummyPrefix: Boolean,
         val removeExtraWhitespaces: Boolean,
         val escapeWhitespaces: Boolean,
@@ -216,6 +217,8 @@ internal class SentencePieceModel(modelBytes: ByteArray) {
                 }
             }
             require(pieceList.isNotEmpty()) { "SentencePiece model contains no pieces" }
+            // Sanity-check the normalizer's precompiled charsmap header; the
+            // unigram encoder trie is built from the pieces instead.
             val trieSize = if (charsmap.size >= 4) charsmap.u32(0) else 0
             require(trieSize in 1024 until charsmap.size - 4 && (trieSize and 0x3FF) == 0) {
                 "SentencePiece model has no valid precompiled_charsmap"
@@ -225,7 +228,6 @@ internal class SentencePieceModel(modelBytes: ByteArray) {
                 scores = scoreList.toFloatArray(),
                 types = typeList.toIntArray(),
                 charsmap = charsmap,
-                trieUnits = IntArray(trieSize / 4) { charsmap.u32(4 + it * 4) },
                 addDummyPrefix = addDummyPrefix,
                 removeExtraWhitespaces = removeExtraWhitespaces,
                 escapeWhitespaces = escapeWhitespaces,
