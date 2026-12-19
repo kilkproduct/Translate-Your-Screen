@@ -8,9 +8,11 @@ import java.io.File
 
 /**
  * Real-weight zh→en inference tests: the same golden fixtures the Python
- * reference produced (beam 6, length penalty 1.0, no-repeat-ngram 3, source
- * eos appended). Requires `-Dmarian.model.dir=...` (CI downloads the release
- * archive); otherwise the tests skip instead of faking results.
+ * reference produced with onnxruntime==1.20.0 — the exact ORT version the
+ * app ships, since int8 kernels differ between ORT releases and flip
+ * near-tie beam hypotheses (beam 6, length penalty 1.0, no-repeat-ngram 3,
+ * source eos appended). Requires `-Dmarian.model.dir=...` (CI downloads the
+ * release archive); otherwise the tests skip instead of faking results.
  */
 class MarianInferenceTest {
 

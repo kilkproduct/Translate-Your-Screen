@@ -3,7 +3,8 @@
   "beams": 6,
   "lengthPenalty": 1.0,
   "noRepeatNgramSize": 3,
-  "appendSourceEos": true
+  "appendSourceEos": true,
+  "referenceOrt": "1.20.0"
  },
  "cases": [
   {
@@ -35,7 +36,8 @@
     "▁the",
     "▁world",
     "."
-   ]
+   ],
+   "steps": 55
   },
   {
    "input": "你好",
@@ -54,7 +56,8 @@
    "outputPieces": [
     "▁Hello",
     "."
-   ]
+   ],
+   "steps": 8
   },
   {
    "input": "今天天气很好，我们去公园散步吧。",
@@ -123,7 +126,8 @@
     "▁the",
     "▁park",
     "."
-   ]
+   ],
+   "steps": 19
   },
   {
    "input": "这个手机应用可以把屏幕上的中文翻译成英文。",
@@ -188,7 +192,8 @@
     "▁the",
     "▁screen",
     "."
-   ]
+   ],
+   "steps": 16
   },
   {
    "input": "谢谢你的帮助。",
@@ -221,7 +226,8 @@
     "▁your",
     "▁help",
     "."
-   ]
+   ],
+   "steps": 8
   },
   {
    "input": "请问洗手间在哪里？",
@@ -262,7 +268,8 @@
     ",",
     "▁please",
     "?"
-   ]
+   ],
+   "steps": 16
   },
   {
    "input": "打开设置，然后选择语言。",
@@ -311,7 +318,8 @@
     "▁the",
     "▁language",
     "."
-   ]
+   ],
+   "steps": 13
   },
   {
    "input": "我是一名学生，正在学习中文和英文。",
@@ -362,7 +370,8 @@
     "▁and",
     "▁English",
     "."
-   ]
+   ],
+   "steps": 10
   },
   {
    "input": "现在是下午三点二十分。",
@@ -407,7 +416,8 @@
     ".",
     "m",
     "."
-   ]
+   ],
+   "steps": 12
   },
   {
    "input": "她每天早上七点起床跑步。",
@@ -434,41 +444,32 @@
     9,
     0
    ],
-   "output": "She wakes up every morning at 7 a.m. and runs.",
+   "output": "She gets up every morning at 7:00 to run.",
    "outputIds": [
     620,
-    11508,
-    22,
+    8675,
     187,
     1192,
     3937,
     46,
-    811,
-    12,
-    5,
-    97,
-    5,
-    6,
-    18885,
+    56429,
+    8,
+    3513,
     5
    ],
    "outputPieces": [
     "▁She",
-    "▁wake",
-    "s",
+    "▁gets",
     "▁up",
     "▁every",
     "▁morning",
     "▁at",
-    "▁7",
-    "▁a",
-    ".",
-    "m",
-    ".",
-    "▁and",
-    "▁runs",
+    "▁7:00",
+    "▁to",
+    "▁run",
     "."
-   ]
+   ],
+   "steps": 12
   },
   {
    "input": "这本书比那本书有趣得多。",
@@ -519,7 +520,8 @@
     "▁that",
     "▁one",
     "."
-   ]
+   ],
+   "steps": 11
   },
   {
    "input": "你能帮我拍张照片吗？",
@@ -560,7 +562,8 @@
     "▁of",
     "▁me",
     "?"
-   ]
+   ],
+   "steps": 9
   },
   {
    "input": "地铁站在哪里？我想去机场。",
@@ -623,7 +626,8 @@
     "▁the",
     "▁airport",
     "."
-   ]
+   ],
+   "steps": 18
   },
   {
    "input": "请注意，前方道路施工，请绕行。",
@@ -656,7 +660,7 @@
     9,
     0
    ],
-   "output": "Please note that the road ahead is under construction and should be bypassed.",
+   "output": "Please note that the road ahead is under construction and will be bypassed.",
    "outputIds": [
     1873,
     711,
@@ -668,7 +672,7 @@
     111,
     3150,
     6,
-    88,
+    73,
     32,
     44694,
     250,
@@ -685,12 +689,13 @@
     "▁under",
     "▁construction",
     "▁and",
-    "▁should",
+    "▁will",
     "▁be",
     "▁bypass",
     "ed",
     "."
-   ]
+   ],
+   "steps": 18
   },
   {
    "input": "登录成功，欢迎回来！",
@@ -739,7 +744,8 @@
     "▁Welcome",
     "▁back",
     "!"
-   ]
+   ],
+   "steps": 12
   },
   {
    "input": "价格是多少？可以便宜一点吗？",
@@ -768,12 +774,13 @@
     23,
     0
    ],
-   "output": "How much is it? Can it be cheaper?",
+   "output": "What's the price? Can it be cheaper?",
    "outputIds": [
-    904,
-    954,
-    30,
-    39,
+    201,
+    21,
+    22,
+    3,
+    4706,
     23,
     2210,
     39,
@@ -782,17 +789,19 @@
     23
    ],
    "outputPieces": [
-    "▁How",
-    "▁much",
-    "▁is",
-    "▁it",
+    "▁What",
+    "'",
+    "s",
+    "▁the",
+    "▁price",
     "?",
     "▁Can",
     "▁it",
     "▁be",
     "▁cheaper",
     "?"
-   ]
+   ],
+   "steps": 12
   },
   {
    "input": "明天上午十点开会，请准时参加。",
@@ -821,7 +830,7 @@
     9,
     0
    ],
-   "output": "Tomorrow, at 10 a.m., you should be on time.",
+   "output": "Tomorrow, at 10 a.m., please attend.",
    "outputIds": [
     26564,
     2,
@@ -832,11 +841,8 @@
     97,
     5,
     2,
-    37,
-    88,
-    32,
-    18,
-    216,
+    2185,
+    5295,
     5
    ],
    "outputPieces": [
@@ -849,13 +855,11 @@
     "m",
     ".",
     ",",
-    "▁you",
-    "▁should",
-    "▁be",
-    "▁on",
-    "▁time",
+    "▁please",
+    "▁attend",
     "."
-   ]
+   ],
+   "steps": 13
   },
   {
    "input": "地铁在哪里？",
@@ -890,7 +894,8 @@
     "▁the",
     "▁subway",
     "?"
-   ]
+   ],
+   "steps": 8
   },
   {
    "input": "这是一本有趣的书。",
@@ -927,7 +932,8 @@
     "▁interesting",
     "▁book",
     "."
-   ]
+   ],
+   "steps": 8
   },
   {
    "input": "我饿了，想吃面条。",
@@ -952,13 +958,13 @@
     9,
     0
    ],
-   "output": "I'm hungry and I want noodles.",
+   "output": "I'm hungry. I want noodles.",
    "outputIds": [
     26,
     21,
     97,
     16530,
-    6,
+    5,
     26,
     489,
     56860,
@@ -969,12 +975,13 @@
     "'",
     "m",
     "▁hungry",
-    "▁and",
+    ".",
     "▁I",
     "▁want",
     "▁noodles",
     "."
-   ]
+   ],
+   "steps": 10
   }
  ]
 }
