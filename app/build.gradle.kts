@@ -69,7 +69,7 @@ android {
     }
 
     sourceSets {
-        getByName("main").jniLibs.directories.add(layout.buildDirectory.dir("rustJniLibs").get().asFile)
+        getByName("main").jniLibs.directories.add(layout.buildDirectory.dir("rustJniLibs").get().asFile.absolutePath)
     }
 }
 
