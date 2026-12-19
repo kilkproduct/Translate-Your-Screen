@@ -84,9 +84,15 @@ jobs:
         # differs across CPU hosts; the reference must run on the SAME
         # machine and ORT version (1.20.0) as the Kotlin test.
         run: |
-          set -e
-          python3 -m pip install --quiet "onnxruntime==1.20.0" sentencepiece
-          python3 scripts/generate-fixtures.py "${{ steps.marian-model.outputs.dir }}" app/src/test/resources/marian_fixtures.json
+          if ! python3 -m pip install --quiet --retries 3 "onnxruntime==1.20.0" sentencepiece > /tmp/pip.log 2>&1; then
+            { echo "::error title=Reference pip install failed::"; tail -c 1500 /tmp/pip.log | sed 's/%/%25/g; s/\r/%0D/g; s/\n/%0A/g'; }
+            exit 1
+          fi
+          if ! python3 scripts/generate-fixtures.py "${{ steps.marian-model.outputs.dir }}" app/src/test/resources/marian_fixtures.json > /tmp/gen.log 2>&1; then
+            { echo "::error title=Golden generation failed::"; tail -c 1500 /tmp/gen.log | sed 's/%/%25/g; s/\r/%0D/g; s/\n/%0A/g'; }
+            exit 1
+          fi
+          tail -3 /tmp/gen.log
 
       - name: Run Rust unit tests
         id: rust-tests
