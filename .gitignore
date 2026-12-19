@@ -28,3 +28,4 @@ pack-artifacts/
 *.tflite
 *.pt
 *.safetensors
+__pycache__/
