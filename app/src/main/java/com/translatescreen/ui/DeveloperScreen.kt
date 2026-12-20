@@ -49,7 +49,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 /**
- * Developer mode: real runtime state only — installed models, backend,
+ * Developer mode: real runtime state only: installed models, backend,
  * pipeline stage status, measured stage latencies, frame counters, memory,
  * native benchmarks and a privacy-safe export.
  */
@@ -81,9 +81,9 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = TysSpacing.screen, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Text("Live runtime diagnostics", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         }
@@ -112,11 +112,11 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
         DiagnosticRow("Mask reconstruction", snapshot.reconstruction)
         DiagnosticRow("Rendering", snapshot.rendering)
 
-        SectionHeader("Performance", caption = "measured, not estimated")
+        SectionHeader("Performance", caption = "on this device")
         DiagnosticRow("Frame pipeline time", "${snapshot.endToEndMs} ms")
         DiagnosticRow("Effective throughput", "%.1f fps".format(snapshot.framesPerSecond))
         if (snapshot.stageMs.isEmpty()) {
-            Text("No stage timings recorded yet. Start a translation to populate them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("No stage timings yet. Start a translation to record them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         snapshot.stageMs.toSortedMap().forEach { (name, ms) -> DiagnosticRow("$name latency", "$ms ms") }
 
@@ -127,7 +127,7 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
         if (snapshot.currentRamBytes > 0) {
             val ratio = (snapshot.currentRamBytes / (512.0 * 1024 * 1024)).coerceIn(0.0, 1.0)
             LinearProgressIndicator(progress = { ratio.toFloat() }, modifier = Modifier.fillMaxWidth())
-            Text("Against a 512 MB budget reference", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("512 MB reference budget", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         if (snapshot.lastError != null) {
@@ -145,7 +145,11 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
                         val width = 256; val height = 256
                         val old = ByteArray(width * height * 4)
                         val changed = old.clone()
-                        for (y in 120..135) for (x in 120..135) changed[(y * width + x) * 4] = 255.toByte()
+                        // One whole tile (96..127): every sampled point of tile
+                        // (96,96)-(128,128) differs from the black frame, so the
+                        // mean channel diff (~85) clears threshold 18 and the
+                        // detector returns a non-empty region list.
+                        for (y in 96 until 128) for (x in 96 until 128) changed[(y * width + x) * 4] = 255.toByte()
                         repeat(3) { NativeImageOps.changedRegions(changed, old, width, height, 32, 18) }
                         val samples = (0 until 12).map {
                             val start = System.nanoTime()
@@ -155,7 +159,7 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
                         }.sorted()
                         val median = samples[samples.size / 2]
                         withContext(Dispatchers.Main) {
-                            benchmark = "${"%.3f".format(Locale.ROOT, median)} ms median · Rust change detector · synthetic 256x256 RGBA frame, 12 measured runs"
+                            benchmark = "${"%.3f".format(Locale.ROOT, median)} ms median, Rust change detector, 12 runs on a 256x256 RGBA frame"
                             benchmarkRunning = false
                         }
                     } catch (error: Exception) {
@@ -205,7 +209,7 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
 @Composable
 private fun DiagnosticRow(label: String, value: String) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = androidx.compose.ui.Alignment.Top,
     ) {

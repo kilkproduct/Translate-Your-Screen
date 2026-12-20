@@ -60,7 +60,12 @@ android {
 
     packaging {
         jniLibs {
-            useLegacyPackaging = false
+            // The Rust engine dlopens libonnxruntime.so by absolute path from
+            // nativeLibraryDir (File.exists() gates engine creation, pack
+            // probes and every translate call). extractNativeLibs=false would
+            // leave that directory empty because the libs stay inside the APK,
+            // so JNI extraction stays on.
+            useLegacyPackaging = true
         }
     }
 

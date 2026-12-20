@@ -122,8 +122,8 @@ class OfflineTranslator(
         )
         if (handle == 0L) error("Rust engine refused to load pack $id")
         telemetry.stage("modelInitialization", (System.nanoTime() - started).coerceAtLeast(0) / 1_000_000)
-        val backend = "ONNX Runtime CPU · MarianMT int8 beam=${metadata.numBeams} · " +
-            "NNAPI evaluated and not used: dynamic KV-cache shapes recompile per step and " +
+        val backend = "ONNX Runtime CPU, MarianMT int8, ${metadata.numBeams}-beam. " +
+            "NNAPI skipped: dynamic KV-cache shapes recompile per step and " +
             "MatMulInteger coverage is driver-dependent"
         backendIssue = null
         return LoadedHandle(handle, fingerprintOf(metadata), backend, marian = true)

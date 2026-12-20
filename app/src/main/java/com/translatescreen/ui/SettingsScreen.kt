@@ -79,7 +79,7 @@ internal fun SettingsScreen(
                 }
             }
             Text(
-                "System follows your device setting. Colors use the app's own palette in light and dark.",
+                "System follows your device setting.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -93,7 +93,7 @@ internal fun SettingsScreen(
                 Column(Modifier.weight(1f)) {
                     Text("Developer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Show live pipeline, memory, stage timing and backend diagnostics. Disabled by default.",
+                        "Show live pipeline, memory, and stage timing. Off by default.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -105,7 +105,7 @@ internal fun SettingsScreen(
         SectionHeader("Translation")
         SettingsCard {
             Text(
-                "Frame sampling and tile sensitivity use conservative built-in defaults tuned for readability over speed. Language packs are never downloaded automatically; the app fetches a catalog only when you press Check packs.",
+                "Frame sampling and tile sensitivity use fixed, conservative defaults. Nothing is fetched until you press Check packs.",
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -115,7 +115,7 @@ internal fun SettingsScreen(
             ListItem(
                 headlineContent = { Text("Offline by default") },
                 supportingContent = {
-                    Text("No telemetry, analytics, accounts, ads, cloud OCR or cloud translation. Network use is limited to explicit pack catalog and download actions.")
+                    Text("No telemetry, analytics, accounts, ads, cloud OCR or cloud translation. Network use is limited to pack catalogs and downloads you start.")
                 },
                 leadingContent = { Icon(Icons.Default.Shield, contentDescription = null) },
             )

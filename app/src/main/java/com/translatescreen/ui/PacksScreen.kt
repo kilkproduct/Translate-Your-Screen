@@ -113,7 +113,7 @@ internal fun PackScreen(
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = TysSpacing.screen, vertical = 12.dp)) {
         Text(
-            "Packs are separate model files. The catalog is fetched from GitHub Releases only when you ask, and an archive import reads only the file you pick.",
+            "Packs are separate model files, published with the project's GitHub releases. Nothing is downloaded until you press Check packs, and an import reads only the file you pick.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -170,7 +170,7 @@ internal fun PackScreen(
         }
         if (importing) {
             Text(
-                "Reading the archive, checking every file, and starting the model…",
+                "Checking the archive and loading the model…",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
@@ -186,7 +186,7 @@ internal fun PackScreen(
             installed!!.isEmpty() -> EmptyState(
                 icon = Icons.Default.Storage,
                 headline = "No packs installed",
-                detail = "Check the catalog above or import a model archive from storage. Packs are never downloaded automatically.",
+                detail = "Load the catalog above, or import a model archive from storage.",
                 action = {
                     TextButton(onClick = onOpenSettings) { Text("Review privacy settings") }
                 },
@@ -209,7 +209,7 @@ internal fun PackScreen(
             EmptyState(
                 icon = Icons.Default.Download,
                 headline = "No catalog loaded",
-                detail = "The project publishes a packs-index.json and pack archives in GitHub Releases. Press Check packs to fetch the catalog now.",
+                detail = "The catalog lives with the project's GitHub releases. Tap Check packs to load it.",
             )
         }
         if (catalog.isNotEmpty()) {
@@ -271,7 +271,7 @@ private fun InstalledPackRow(
     TysCard {
         Column(Modifier.fillMaxWidth()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -289,7 +289,6 @@ private fun InstalledPackRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                StatusPill("Installed", PillTone.Positive)
                 IconButton(onClick = onToggle) {
                     Icon(
                         if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
@@ -308,7 +307,7 @@ private fun InstalledPackRow(
                 exit = shrinkVertically() + fadeOut(),
             ) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     KeyValueRow("Format", pack.format)
@@ -316,8 +315,8 @@ private fun InstalledPackRow(
                     KeyValueRow("Engine", engineDescription(pack.format))
                     KeyValueRow(
                         "Decoding",
-                        if (pack.format == "tys-marian-mt-v1") "Beam search · 6 beams · length penalty 1.0 · no-repeat 3-grams"
-                        else "Greedy single pass · 256 token cap",
+                        if (pack.format == "tys-marian-mt-v1") "Beam search, 6 beams, no-repeat 3-grams"
+                        else "Greedy, 256 token cap",
                     )
                     Text(
                         pack.id,
@@ -384,6 +383,6 @@ private fun DownloadProgressRow(progress: DownloadProgress, onCancel: () -> Unit
 }
 
 private fun engineDescription(format: String) = when (format) {
-    "tys-marian-mt-v1" -> "Rust engine · MarianMT int8 ONNX · ONNX Runtime CPU"
-    else -> "Rust engine · single-pass ONNX wordpiece · ONNX Runtime CPU"
+    "tys-marian-mt-v1" -> "Rust engine, MarianMT int8, ONNX Runtime CPU"
+    else -> "Rust engine, wordpiece, ONNX Runtime CPU"
 }

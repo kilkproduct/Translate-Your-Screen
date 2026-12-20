@@ -150,7 +150,7 @@ internal fun HomeScreen(
         }
         if (!active && packInstalled != null && !pairReady) {
             Text(
-                "The ${pair.label} pack is not installed. Packs are never downloaded automatically.",
+                "The ${pair.label} pack is not installed.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -229,8 +229,8 @@ private fun StatusHero(
                     )
                     Text(
                         when {
-                            active -> "${pair.label} · local, offline"
-                            packReady && overlayGranted -> "${pair.label} is ready. Start when you are."
+                            active -> "${pair.label}, on this device"
+                            packReady && overlayGranted -> "${pair.label} is installed and ready"
                             else -> "Finish the steps below, then start."
                         },
                         style = MaterialTheme.typography.bodyMedium,
@@ -257,7 +257,7 @@ private fun SetupChecklist(
     overlayGranted: Boolean,
     notificationsGranted: Boolean,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ChecklistRow("Language pair selected", pairChosen)
         ChecklistRow("Language pack installed", packReady)
         ChecklistRow("Display-over-other-apps allowed", overlayGranted)
@@ -304,15 +304,15 @@ private fun StatCell(label: String, value: String) {
 private fun PrivacyNotes(onOpenPacks: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(TysSpacing.section)) {
         NoteCard(
-            title = "Private by design",
-            body = "Screen frames and recognized text stay on this device. Network access is used only when you explicitly discover or download a language pack.",
+            title = "Stays on your device",
+            body = "Screen frames and recognized text never leave this device. The network is used only for pack catalogs and downloads you start.",
             action = {
                 TextButton(onClick = onOpenPacks) { Text("Get a language pack") }
             },
         )
         NoteCard(
             title = "How overlays work",
-            body = "Android does not let apps rewrite another app's framebuffer. This app composes a touch-through overlay above it; protected content may be unavailable, and textured backgrounds can be imperfectly reconstructed.",
+            body = "Android does not let apps edit each other's screens, so translations sit in a touch-through layer on top. Protected screens cannot be read, and textured backgrounds may not cover cleanly.",
         )
     }
 }
@@ -322,7 +322,7 @@ private fun PrivacyNotes(onOpenPacks: () -> Unit) {
 private fun NoteCard(title: String, body: String, action: (@Composable () -> Unit)? = null) {
     Column(
         Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
         Text(
@@ -351,7 +351,7 @@ private fun PairSheet(selected: LanguagePair, onSelect: (LanguagePair) -> Unit, 
                 androidx.compose.material3.Surface(
                     color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent,
                     shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
                     androidx.compose.material3.ListItem(
                         headlineContent = { Text(option.label) },
@@ -367,7 +367,7 @@ private fun PairSheet(selected: LanguagePair, onSelect: (LanguagePair) -> Unit, 
                 }
             }
             Text(
-                "Only installed packs can translate. Packs are never downloaded automatically.",
+                "Only installed packs can translate.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = TysSpacing.screen, vertical = 10.dp),

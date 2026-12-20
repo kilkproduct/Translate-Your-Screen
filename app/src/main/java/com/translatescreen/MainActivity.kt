@@ -237,10 +237,9 @@ class MainActivity : ComponentActivity() {
                         title = { Text("Show the screen-translation status?") },
                         text = {
                             Text(
-                                "Android's ongoing notification shows when screen capture is active and provides a Stop action. " +
-                                    "Allow notifications for the clearest status. If you continue without it, Android may hide the " +
-                                    "notice from the notification drawer; you can still stop capture in this app or from Android's " +
-                                    "active-apps panel.",
+                                "The ongoing notification shows while capture is active and gives you a Stop action. " +
+                                    "Without notifications, Android may hide it; you can still stop capture from this app " +
+                                    "or the active-apps panel.",
                             )
                         },
                         confirmButton = {
@@ -253,7 +252,7 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = {
                                 explainNotifications = false
                                 continueActivation()
-                            }) { Text("Continue without") }
+                            }) { Text("Continue without notifications") }
                         },
                     )
                 }
@@ -263,11 +262,10 @@ class MainActivity : ComponentActivity() {
                         title = { Text("Allow translated overlay") },
                         text = {
                             Text(
-                                "Android requires special display-over-other-apps access so translated text can be composed " +
-                                    "above another app. The overlay is configured not to receive touch input; Android may " +
-                                    "restrict pass-through under some conditions. It is only used during screen translation " +
-                                    "and cannot change the other app's pixels. Android will ask separately before screen " +
-                                    "capture begins.",
+                                "Android needs display-over-other-apps access to draw translations above another app. " +
+                                    "The overlay ignores touch input, though Android can restrict pass-through. It only " +
+                                    "appears during translation and cannot change the other app's pixels. Screen capture " +
+                                    "is requested separately.",
                             )
                         },
                         confirmButton = {

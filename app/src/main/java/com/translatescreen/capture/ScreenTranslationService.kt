@@ -251,7 +251,7 @@ class ScreenTranslationService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("Screen translation is active")
-            .setContentText("On-device processing · tap Stop to end")
+            .setContentText("On-device processing, tap Stop to end")
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .addAction(0, "Stop", pending)

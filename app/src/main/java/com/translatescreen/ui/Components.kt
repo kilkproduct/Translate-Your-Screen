@@ -32,7 +32,7 @@ import java.util.Locale
 @Composable
 internal fun SectionHeader(title: String, caption: String? = null, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().padding(top = TysSpacing.wide, bottom = TysSpacing.compact),
+        modifier.fillMaxWidth().padding(top = TysSpacing.wide, bottom = TysSpacing.standard),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -105,7 +105,7 @@ internal fun EmptyState(
     Column(
         modifier.fillMaxWidth().padding(vertical = TysSpacing.wide),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -136,7 +136,7 @@ internal fun EmptyState(
 @Composable
 internal fun KeyValueRow(label: String, value: String, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().padding(vertical = 3.dp),
+        modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
     ) {
