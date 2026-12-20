@@ -116,6 +116,7 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
         DiagnosticRow("Frame pipeline time", if (snapshot.framesProcessed > 0) formatLatency(snapshot.endToEndMs) else "Unavailable")
         DiagnosticRow("Capture rate", formatRate(snapshot.captureFps))
         DiagnosticRow("Processing rate", formatRate(snapshot.processingFps))
+        DiagnosticRow("OCR completion rate", formatRate(snapshot.ocrFps))
         DiagnosticRow("Translation update rate", formatRate(snapshot.translationUpdateFps))
         DiagnosticRow("Overlay draw rate", formatRate(snapshot.overlayFps))
         Text("Rates count events over the last second, not device display FPS.", style = MaterialTheme.typography.bodySmall)

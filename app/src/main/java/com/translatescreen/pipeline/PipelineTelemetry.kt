@@ -24,6 +24,7 @@ class PipelineTelemetry {
 
     private val captureRate = FpsRate()
     private val processRate = FpsRate()
+    private val ocrRate = FpsRate()
     private val translationRate = FpsRate()
     private val overlayRate = FpsRate()
 
@@ -42,6 +43,7 @@ class PipelineTelemetry {
             peakRamBytes = peakPss.get(),
             captureFps = if (transformed.sessionActive) captureRate.rate(now) else null,
             processingFps = if (transformed.sessionActive) processRate.rate(now) else null,
+            ocrFps = if (transformed.sessionActive) ocrRate.rate(now) else null,
             translationUpdateFps = if (transformed.sessionActive) translationRate.rate(now) else null,
             overlayFps = if (transformed.sessionActive) overlayRate.rate(now) else null,
         )
@@ -60,7 +62,7 @@ class PipelineTelemetry {
 
     /** Called when capture starts: counters and rates restart with the session. */
     @Synchronized fun sessionStarted() {
-        captureRate.reset(); processRate.reset(); translationRate.reset(); overlayRate.reset()
+        captureRate.reset(); processRate.reset(); ocrRate.reset(); translationRate.reset(); overlayRate.reset()
         update {
             copy(
                 sessionActive = true,
@@ -86,7 +88,7 @@ class PipelineTelemetry {
 
     /** Called when capture stops: rates go back to unavailable. */
     @Synchronized fun sessionStopped() {
-        captureRate.reset(); processRate.reset(); translationRate.reset(); overlayRate.reset()
+        captureRate.reset(); processRate.reset(); ocrRate.reset(); translationRate.reset(); overlayRate.reset()
         update { copy(sessionActive = false) }
     }
 
@@ -101,6 +103,8 @@ class PipelineTelemetry {
         processRate.tick(now())
         update { copy(framesProcessed = framesProcessed + 1) }
     }
+
+    @Synchronized fun onOcrCompleted() { ocrRate.tick(now()) }
 
     /** A publish that actually carried at least one translated layer. */
     @Synchronized fun onTranslationPublished() {
@@ -152,6 +156,7 @@ data class DiagnosticsSnapshot(
     /** Sliding-window rates, events per second. null = no session / not measuring. */
     val captureFps: Double? = null,
     val processingFps: Double? = null,
+    val ocrFps: Double? = null,
     val translationUpdateFps: Double? = null,
     val overlayFps: Double? = null,
 )

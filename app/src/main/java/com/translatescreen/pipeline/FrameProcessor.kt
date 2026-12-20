@@ -69,6 +69,9 @@ internal class FrameProcessor(
                 val recognitionStart = System.nanoTime()
                 val result = recognizer.process(InputImage.fromBitmap(crop, 0)).await()
                 recognitionNanos += System.nanoTime() - recognitionStart
+                telemetry.onOcrCompleted()
+                telemetry.stage("textDetection+recognition", recognitionNanos / 1_000_000)
+                telemetry.update { copy(recognition = "Completed; ${result.textBlocks.size} text blocks") }
                 if (result.textBlocks.isEmpty()) {
                     telemetry.update { copy(ocrEmptyResults = ocrEmptyResults + 1) }
                 }
@@ -85,6 +88,7 @@ internal class FrameProcessor(
                     val cachedTranslation = translationCache[key]
                     val translated = if (cachedTranslation != null) cachedTranslation else {
                         val translationStart = System.nanoTime()
+                        telemetry.update { copy(translation = "Running local inference") }
                         try { translator.translate(source, target, block.text.trim()) { coroutineContext.ensureActive() }.also { translationCache[key] = it } }
                         catch (error: kotlinx.coroutines.CancellationException) { throw error }
                         catch (error: Exception) {
@@ -120,6 +124,12 @@ internal class FrameProcessor(
                     val layer = TranslationLayer(imageBounds, global, clean, translated)
                     visible["${global.left}:${global.top}:${global.right}:${global.bottom}:$key"] = layer
                     replacements += layer
+                    // Publish each completed region immediately. Waiting for every
+                    // block in a frame can leave the screen blank for minutes on
+                    // slower CPUs even though earlier translations succeeded.
+                    telemetry.update { copy(regionsDetected = regionsDetected + 1, rendering = "Overlay update queued") }
+                    telemetry.onTranslationPublished()
+                    publish(visible.values.toList())
                 }
             } finally { if (crop !== frame) crop.recycle() }
         }
@@ -132,11 +142,9 @@ internal class FrameProcessor(
                 recognition = "On-device ML Kit",
                 layout = "${visible.size} retained text blocks",
                 reconstruction = if (replacements.isEmpty()) "No translated masks" else "Background reconstruction · ${replacements.size} regions",
-                rendering = "Overlay update queued",
-                regionsDetected = regionsDetected + replacements.size
+                rendering = "Overlay update queued"
             )
         }
-        if (replacements.isNotEmpty()) telemetry.onTranslationPublished()
         publish(visible.values.toList())
         telemetry.onFrameProcessed()
         telemetry.update { copy(endToEndMs = elapsedMs(started)) }

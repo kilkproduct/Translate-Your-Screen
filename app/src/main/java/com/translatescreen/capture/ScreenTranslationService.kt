@@ -24,6 +24,11 @@ import android.os.IBinder
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.WindowManager
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.graphics.drawable.GradientDrawable
+import com.translatescreen.MainActivity
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Button
@@ -66,6 +71,7 @@ class ScreenTranslationService : Service() {
     private var floatingMenu: LinearLayout? = null
     @Volatile private var translationEnabled = true
     private var menuTicker: Runnable? = null
+    private var menuParams: WindowManager.LayoutParams? = null
     private var processor: FrameProcessor? = null
     @Volatile private var frameJob: Job? = null
     private var windowManager: WindowManager? = null
@@ -169,6 +175,7 @@ class ScreenTranslationService : Service() {
         val old = reader
         reader = replacement
         width = metrics.widthPixels; height = metrics.heightPixels; density = metrics.densityDpi
+        clampFloatingMenu()
         old?.setOnImageAvailableListener(null, null)
         old?.close()
     }
@@ -260,21 +267,52 @@ class ScreenTranslationService : Service() {
         overlay = view
     }
 
+    private fun clampFloatingMenu() {
+        val view = floatingMenu ?: return
+        val params = menuParams ?: return
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager?.defaultDisplay?.getRealMetrics(metrics) ?: return
+        val margin = (8 * resources.displayMetrics.density).toInt()
+        val viewWidth = if (view.width > 0) view.width else (52 * resources.displayMetrics.density).toInt()
+        val viewHeight = if (view.height > 0) view.height else (52 * resources.displayMetrics.density).toInt()
+        params.x = params.x.coerceIn(margin, (metrics.widthPixels - viewWidth - margin).coerceAtLeast(margin))
+        params.y = params.y.coerceIn(margin, (metrics.heightPixels - viewHeight - margin).coerceAtLeast(margin))
+        windowManager?.updateViewLayout(view, params)
+    }
+
     private fun addFloatingMenu() {
         val manager = windowManager ?: return
-        val density = resources.displayMetrics.density
+        val scale = resources.displayMetrics.density
+        fun dp(value: Int) = (value * scale + .5f).toInt()
+        fun background(color: Int, radius: Int) = GradientDrawable().apply {
+            setColor(color); cornerRadius = dp(radius).toFloat()
+        }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; elevation = dp(6).toFloat() }
+        val bubble = TextView(this).apply {
+            text = "文A"; textSize = 16f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(0, 55, 58)); background = background(Color.rgb(132, 211, 213), 28)
+            contentDescription = "Translation controls; drag to move"
+        }
+        root.addView(bubble, LinearLayout.LayoutParams(dp(52), dp(52)))
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
-            setBackgroundColor(Color.rgb(24, 38, 38))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = background(Color.rgb(24, 38, 38), 16)
+            visibility = View.GONE
         }
-        val status = TextView(this).apply { setTextColor(Color.WHITE); textSize = 12f }
-        val toggle = Button(this).apply { text = "Pause"; isAllCaps = false }
-        val stop = Button(this).apply { text = "Stop"; isAllCaps = false }
-        panel.addView(status); panel.addView(toggle); panel.addView(stop)
+        val status = TextView(this).apply { setTextColor(Color.WHITE); textSize = 12f; maxLines = 4 }
+        val toggle = Button(this).apply { text = "Pause translation"; isAllCaps = false; minHeight = dp(48) }
+        val settings = Button(this).apply { text = "Open app"; isAllCaps = false; minHeight = dp(48) }
+        val stop = Button(this).apply { text = "Stop session"; isAllCaps = false; minHeight = dp(48) }
+        panel.addView(status); panel.addView(toggle); panel.addView(settings); panel.addView(stop)
+        root.addView(panel, LinearLayout.LayoutParams(dp(208), LinearLayout.LayoutParams.WRAP_CONTENT))
         toggle.setOnClickListener {
             translationEnabled = !translationEnabled
-            toggle.text = if (translationEnabled) "Pause" else "Resume"
+            toggle.text = if (translationEnabled) "Pause translation" else "Resume translation"
+        }
+        settings.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }
         stop.setOnClickListener { stopSelf() }
         val params = WindowManager.LayoutParams(
@@ -282,18 +320,42 @@ class ScreenTranslationService : Service() {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.END; y = (80 * density).toInt() }
-        manager.addView(panel, params)
-        floatingMenu = panel
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = (width - dp(60)).coerceAtLeast(dp(8)); y = dp(100) }
+        menuParams = params
+        manager.addView(root, params)
+        floatingMenu = root
+        bubble.setOnClickListener {
+            panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            bubble.contentDescription = if (panel.visibility == View.VISIBLE) "Collapse translation controls" else "Translation controls; drag to move"
+            root.post { clampFloatingMenu() }
+        }
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var dragged = false
+        bubble.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; startX = params.x; startY = params.y; dragged = false; true }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downX; val dy = event.rawY - downY
+                    if (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop) dragged = true
+                    if (dragged) { params.x = startX + dx.toInt(); params.y = startY + dy.toInt(); clampFloatingMenu() }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!dragged) bubble.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
         val telemetry = (application as TysApplication).telemetry
         val ticker = object : Runnable {
             override fun run() {
                 telemetry.tickRates()
                 val state = telemetry.snapshots.value
                 val rate = state.captureFps?.let { "%.1f".format(it) } ?: "—"
-                status.text = (if (translationEnabled) "Capture active" else "Translation paused") +
-                    "\nCapture $rate fps\n" + state.translation.take(65) +
-                    (if (state.lastError != null) "\nIssue: ${state.lastError.take(65)}" else "")
+                status.text = (if (translationEnabled) "Translation active" else "Translation paused") +
+                    "\nCapture $rate fps" + (if (state.lastError != null) "\nIssue: ${state.lastError.take(80)}" else "")
                 mainHandler.postDelayed(this, 1000)
             }
         }
@@ -332,7 +394,7 @@ class ScreenTranslationService : Service() {
         val app = application as? TysApplication
         app?.telemetry?.sessionStopped()
         menuTicker?.let { mainHandler.removeCallbacks(it) }; menuTicker = null
-        floatingMenu?.let { runCatching { windowManager?.removeView(it) } }; floatingMenu = null
+        floatingMenu?.let { runCatching { windowManager?.removeView(it) } }; floatingMenu = null; menuParams = null
         app?.telemetry?.update { copy(capture = "Stopped", changeDetection = "Stopped", textDetection = "Stopped", recognition = "Stopped", translation = "Stopped", reconstruction = "Stopped", rendering = "Stopped", activeBackend = "Not running") }
         val pendingCompletion = synchronized(frameLock) {
             acceptingFrames = false

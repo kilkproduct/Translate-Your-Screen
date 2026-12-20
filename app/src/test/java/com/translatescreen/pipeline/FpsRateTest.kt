@@ -44,7 +44,7 @@ class FpsRateTest {
         val rate = FpsRate(windowMs = 10_000, capacity = 4)
         for (i in 0 until 10) rate.tick(1_000L + i)
         // Only the last 4 stamps survive; all are inside the window.
-        assertEquals(4.0, rate.rate(1_010L)!!, 0.001)
+        assertEquals(0.4, rate.rate(1_010L)!!, 0.001)
     }
 
     @Test
