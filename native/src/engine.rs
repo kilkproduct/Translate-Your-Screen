@@ -465,7 +465,8 @@ impl MarianEngine {
                     .decoder_with_past
                     .run(values)
                     .map_err(|e| format!("decoder run: {e}"))?;
-                drop(kv_cows);
+                // `kv_cows` is dropped naturally at the end of this block,
+                // after `run` consumed the Values that borrowed from it.
                 logits = read_logits(&outputs[0])?;
                 if logits.len() != n {
                     return Err(format!(
