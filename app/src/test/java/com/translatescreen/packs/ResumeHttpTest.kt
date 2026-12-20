@@ -12,6 +12,7 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.net.InetSocketAddress
+import java.nio.file.Files
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -36,7 +37,7 @@ class ResumeHttpTest {
 
     @Before
     fun setUp() {
-        workDir = createTempDir(prefix = "tys-resume-")
+        workDir = Files.createTempDirectory("tys-resume-").toFile()
         rangeRequests.clear()
         requestCount.set(0)
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
