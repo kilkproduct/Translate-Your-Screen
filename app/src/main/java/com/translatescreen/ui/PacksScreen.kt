@@ -1,6 +1,5 @@
 package com.translatescreen.ui
 
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -70,7 +69,6 @@ import com.translatescreen.packs.PackStatus
 import com.translatescreen.pipeline.DiagnosticsSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -89,13 +87,13 @@ internal fun PackScreen(
 ) {
     val scope = rememberCoroutineScope()
     val progress by app.packManager.progress.collectAsState()
+    val operationError by app.packManager.operationError.collectAsState()
+    val importing by app.packManager.importing.collectAsState()
+    val operationRevision by app.packManager.revision.collectAsState()
     var catalog by remember { mutableStateOf<List<PackEntry>>(emptyList()) }
     var installed by remember { mutableStateOf<List<PackStatus>?>(null) }
     var loading by remember { mutableStateOf(false) }
-    var importing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var downloadJob by remember { mutableStateOf<Job?>(null) }
-    var importJob by remember { mutableStateOf<Job?>(null) }
+    val error = operationError
     var pendingRemoval by remember { mutableStateOf<PackStatus?>(null) }
     var expandedPack by remember { mutableStateOf<String?>(null) }
     val active = diagnostics.capture.startsWith("Active")
@@ -108,34 +106,15 @@ internal fun PackScreen(
     }
 
     LaunchedEffect(Unit) { refresh() }
+    // Operations finish in the application scope (surviving tab switches);
+    // re-read the inventory whenever one completes.
+    LaunchedEffect(operationRevision) { if (operationRevision > 0) refresh() }
 
+    // Downloads and imports run in PackManager's application scope, so
+    // navigating away never cancels them; this launcher only hands over the
+    // picked document.
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            importJob = scope.launch {
-                error = null
-                importing = true
-                try {
-                    withContext(Dispatchers.IO) {
-                        app.closeTranslatorIfInitialized()
-                        val pickedName = runCatching {
-                            app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                                val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
-                            }
-                        }.getOrNull()
-                        app.packManager.importArchive(uri, pickedName)
-                    }
-                    refresh()
-                    Toast.makeText(app, "Model archive installed", Toast.LENGTH_SHORT).show()
-                } catch (failure: CancellationException) {
-                    throw failure
-                } catch (failure: Exception) {
-                    error = failure.message ?: "Import failed"
-                } finally {
-                    importing = false
-                }
-            }
-        }
+        if (uri != null) app.packManager.startImport(uri)
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = TysSpacing.screen, vertical = 12.dp)) {
@@ -160,13 +139,13 @@ internal fun PackScreen(
             clickableItem(
                 onClick = {
                     scope.launch {
-                        loading = true; error = null
+                        loading = true; app.packManager.reportError(null)
                         try {
                             catalog = app.packManager.discover(); refresh()
                         } catch (failure: CancellationException) {
                             throw failure
                         } catch (failure: Exception) {
-                            error = failure.message ?: "Could not load pack catalog"
+                            app.packManager.reportError(failure.message ?: "Could not load pack catalog")
                         } finally {
                             loading = false
                         }
@@ -204,7 +183,7 @@ internal fun PackScreen(
             )
         }
         if (progress != null) {
-            DownloadProgressRow(progress!!, onCancel = { downloadJob?.cancel() })
+            DownloadProgressRow(progress!!, onCancel = { app.packManager.cancelOperation() })
         }
 
         SectionHeader("Installed", caption = installed?.let { "${it.size}" } ?: null)
@@ -246,18 +225,7 @@ internal fun PackScreen(
                         entry = entry,
                         installedNow = installed?.any { it.id == entry.id } == true,
                         enabled = !busy && !active,
-                        onDownload = {
-                            downloadJob = scope.launch {
-                                error = null
-                                try {
-                                    app.packManager.install(entry); refresh()
-                                } catch (failure: CancellationException) {
-                                    throw failure
-                                } catch (failure: Exception) {
-                                    error = failure.message ?: "Pack installation failed"
-                                }
-                            }
-                        },
+                        onDownload = { app.packManager.startInstall(entry) },
                     )
                 }
             }
@@ -287,7 +255,7 @@ internal fun PackScreen(
                             } catch (failure: CancellationException) {
                                 throw failure
                             } catch (failure: Exception) {
-                                error = failure.message ?: "Could not remove pack"
+                                app.packManager.reportError(failure.message ?: "Could not remove pack")
                             }
                         }
                     },

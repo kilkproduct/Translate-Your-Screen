@@ -1,3 +1,12 @@
+// Public so integration tests (tests/marian_golden.rs) can drive the real
+// engine; the JNI layer stays in jni_engine.
+pub mod config;
+pub mod engine;
+pub mod jni_engine;
+pub mod legacy;
+pub mod spm;
+pub mod tokenizer;
+
 use jni::objects::{JByteArray, JClass, JIntArray, JObject};
 use jni::sys::{jint, jlong};
 use jni::JNIEnv;

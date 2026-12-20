@@ -156,18 +156,6 @@ rustAbiTargets.forEach { (abi, triple) ->
     tasks.named("preBuild").configure { dependsOn(taskName) }
 }
 
-// The desktop ONNX Runtime replaces the Android artifact on unit-test
-// classpaths; the Android natives cannot load on the CI host. AGP creates
-// these configurations lazily, so match them instead of named().
-listOf(
-    "testDebugCompileClasspath", "testReleaseCompileClasspath",
-    "testDebugRuntimeClasspath", "testReleaseRuntimeClasspath",
-).forEach { configurationName ->
-    configurations.matching { it.name == configurationName }.configureEach {
-        exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
-    }
-}
-
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
@@ -191,6 +179,9 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
+    // ONNX Runtime is consumed as a native-library provider only: the Rust
+    // engine (tys_core) loads libonnxruntime.so from this AAR dynamically
+    // via ORT_DYLIB_PATH; no Kotlin code links the ORT Java API.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     // OCR for the capture pipeline (dropped by e6a0c70, restored).
@@ -200,9 +191,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Real org.json for unit tests; the android.jar stub throws.
     testImplementation("org.json:json:20240303")
-    // Desktop ONNX Runtime for JVM unit tests; the Android artifact cannot
-    // load its natives on the CI host, so it is excluded from test classpaths.
-    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.20.0")
     androidTestImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

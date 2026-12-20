@@ -28,9 +28,10 @@ Preprocessing and postprocessing are defined by the Hugging Face
 `MarianTokenizer`/`MarianForConditionalGeneration` path: nmt_nfkc
 normalization, unigram Viterbi segmentation, `vocab.json` id mapping, an
 appended source eos, then beam search with PAD banning, no-repeat-3-grams,
-length penalty and early stopping. That behavior is implemented in
-`model/` and validated against 20 golden outputs produced by the verified
-Python reference (`sentencepiece 0.2.3` + `transformers 4.57.6`).
+length penalty and early stopping. That behavior is implemented in the
+Rust crate (`native/src/`, engine + tokenizer modules) and validated against
+20 golden outputs produced by the verified Python reference
+(`sentencepiece 0.2.3` + `transformers 4.57.6`).
 
 ## 2. Tokenizer options
 
@@ -40,7 +41,7 @@ Python reference (`sentencepiece 0.2.3` + `transformers 4.57.6`).
 | Third-party SentencePiece wrappers | No maintained mainstream Maven artifact found in code search; apps that use SentencePiece on Android vendor their own JNI/CMake modules | mixed | Rejected: nothing maintained to depend on |
 | Hugging Face `tokenizers` (Rust core) | No published Android AAR; raw `.spm` files are not accepted without converting the model to the HF JSON format on device | MIT | Rejected: adds a native library plus a conversion layer |
 | MediaPipe `tasks-text` | SentencePiece support is coupled to TFLite embedder models, not usable as a standalone `.spm` tokenizer for an ONNX pipeline | Apache-2.0 | Rejected: wrong integration surface |
-| Kotlin port in `model/` (shipped) | Direct port of the exact upstream algorithms (`darts.h`, `normalizer.cc`, `unigram_model.cc::EncodeOptimized`) plus the HF vocab mapping | Apache-2.0 (attribution in `licenses/NOTICE.md`) | **Chosen**: zero native footprint, no ABI surface, byte-for-byte parity with the reference on all 20 golden cases, benchmarked every CI run |
+| Rust port in `native/` (shipped) | Direct port of the exact upstream algorithms (`darts.h`, `normalizer.cc`, `unigram_model.cc::EncodeOptimized`) plus the HF vocab mapping, compiled into the app's existing `tys_core` Rust crate (no extra ABI surface beyond the crate the app already ships) | Apache-2.0 (attribution in `licenses/NOTICE.md`) | **Chosen**: one native library the app already builds per ABI, byte-for-byte parity with the reference on all 20 golden cases, benchmarked every CI run |
 
 The port is an adaptation of existing open-source code, not a new tokenizer
 design: the trie, the precompiled normalizer and the Viterbi encoder follow
@@ -63,28 +64,30 @@ is the `vocab.json` id mapping and the appended eos.
   when the pack changes or the translator is torn down.
 - Model weights are never copied into the APK or into per-request buffers;
   ONNX Runtime maps the pack files, and KV state lives in primitive
-  `FloatArray` slots that are updated in place (grown only when the decoder
-  cache length changes).
+  `Vec<f32>` slots inside the Rust engine that are updated in place (grown
+  only when the decoder cache length changes).
 - Tokenization allocates only the output arrays for the request; the loaded
   SentencePiece trie, scores and normalizer blob are shared for the pack's
   lifetime.
 - Quantized int8 graphs are used as shipped; quality is locked by the golden
   translation tests rather than assumed.
-- Accelerated execution is attempted only where the platform exposes it
-  (NNAPI via ONNX Runtime on device, recorded by the benchmark), with the CPU
-  execution provider as the always-available fallback. For the Marian graphs
-  the default is CPU because the per-step dynamic KV shapes force graph
-  recompiles under NNAPI and int8 `MatMulInteger` coverage is
-  driver-dependent; the benchmark records the attempt and its result on each
-  host instead of claiming accelerator numbers that were not measured.
+- Execution is CPU-only for both pack formats. NNAPI is not attempted: the
+  per-step dynamic KV shapes force graph recompiles under NNAPI and int8
+  `MatMulInteger` coverage is driver-dependent, and this repository has no
+  device harness to verify per-operator provider assignment. The benchmark
+  records CPU numbers only and claims no accelerator results.
 
 ## 5. Performance verification
 
-`MarianBenchmarkTest` runs on every CI build against the real model and
-writes `ci-logs/marian-benchmark.json` (uploaded with the diagnostics
-artifact): tokenizer load, cold/warm tokenization latency, translator load
-(three sessions), cold and warm translate with encode/beam/decode split,
-JVM heap deltas, process peak RSS (`VmHWM`), CPU count, available ONNX
-Runtime providers and the NNAPI attempt result. Timing is report-only so
-shared runners cannot make the build flaky; correctness is asserted by
-`MarianInferenceTest` (all 20 golden translations).
+The Rust integration suite (`native/tests/marian_golden.rs`) runs on every
+CI build against the real model: tokenizer fixtures (pieces, ids, decode,
+normalization), config invariants, pack probe validation, and all 20 golden
+translations through the beam search (correctness assertions). The same
+suite's benchmark test writes `ci-logs/marian-benchmark.json` (uploaded
+with the diagnostics artifact): tokenizer load, cold/warm tokenization
+latency, engine load (three sessions), cold and warm translate with
+encode/beam split, process peak RSS (`VmHWM`), CPU count and architecture.
+Timing is report-only so shared runners cannot make the build flaky;
+correctness is asserted separately by the golden translation cases. CI
+points the engine at the host `libonnxruntime.so` from the same
+`onnxruntime==1.20.0` install that generates the goldens on that machine.

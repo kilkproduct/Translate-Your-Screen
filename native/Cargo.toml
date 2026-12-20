@@ -9,3 +9,15 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 jni = "=0.21.1"
+# Translation engine: ONNX Runtime bindings with runtime dynamic loading, so
+# the crate links against the libonnxruntime.so the app already ships inside
+# the onnxruntime-android AAR (no bundled copy, no build-time download).
+# v1.16.3 requests C API version 15, which the shipped ORT 1.20 satisfies.
+ort = { version = "=1.16.3", default-features = false, features = ["load-dynamic"] }
+ndarray = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Legacy wordpiece pack path: NFKC normalization + Unicode punctuation
+# categories, matching java.text.Normalizer / Character.getType.
+unicode-normalization = "0.1"
+unicode-general-category = "0.6"

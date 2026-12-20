@@ -5,15 +5,18 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import com.translatescreen.BuildConfig
-import com.translatescreen.model.MarianConfig
-import com.translatescreen.model.MarianTokenizer
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
+import com.translatescreen.pipeline.NativeEngine
+import android.widget.Toast
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -36,6 +39,75 @@ class PackManager(context: Context) {
     private val installMutex = Mutex()
     val progress: StateFlow<DownloadProgress?> = mutableProgress
 
+    /**
+     * Operations run in an application-owned scope so leaving the Packs tab
+     * never cancels an in-flight download or import; the UI observes the
+     * flows below instead of holding the jobs.
+     */
+    private val operationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutableError = MutableStateFlow<String?>(null)
+    private val mutableImporting = MutableStateFlow(false)
+    private val mutableRevision = MutableStateFlow(0)
+    @Volatile private var currentOperation: Job? = null
+    val operationError: StateFlow<String?> = mutableError
+    val importing: StateFlow<Boolean> = mutableImporting
+    /** Bumped after every completed install/import so the screen can refresh. */
+    val revision: StateFlow<Int> = mutableRevision
+
+    private val assetHttp = ResumeHttp(
+        allowedHosts = setOf("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"),
+    )
+
+    /** Starts a catalog download in the application scope; survives navigation. */
+    fun startInstall(candidate: PackEntry): Job {
+        mutableError.value = null
+        val job = operationScope.launch {
+            try {
+                install(candidate)
+                mutableRevision.value = mutableRevision.value + 1
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                mutableError.value = failure.message ?: "Pack installation failed"
+            }
+        }
+        currentOperation = job
+        return job
+    }
+
+    /** Starts a SAF archive import in the application scope; survives navigation. */
+    fun startImport(uri: Uri, displayName: String?): Job {
+        mutableError.value = null
+        mutableImporting.value = true
+        val job = operationScope.launch {
+            try {
+                importArchive(uri, displayName)
+                mutableRevision.value = mutableRevision.value + 1
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(app, "Model archive installed", Toast.LENGTH_SHORT).show()
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                mutableError.value = failure.message ?: "Import failed"
+            } finally {
+                mutableImporting.value = false
+            }
+        }
+        currentOperation = job
+        return job
+    }
+
+    /** Pauses the active operation; a partial download stays on disk for resume. */
+    fun cancelOperation() {
+        currentOperation?.cancel()
+    }
+
+    /** Single error channel for pack operations, including screen-driven ones. */
+    fun reportError(message: String?) {
+        mutableError.value = message
+    }
+
     init { recoverInterruptedInstalls() }
 
     private fun recoverInterruptedInstalls() {
@@ -48,7 +120,10 @@ class PackManager(context: Context) {
                     val active = File(root, id)
                     if (!active.exists()) child.renameTo(active) else child.deleteRecursively()
                 }
-                else -> child.deleteRecursively()
+                // Incomplete staging is worthless; partial archives are the
+                // resume cache and stay (bounded by age) across restarts.
+                "stage" -> child.deleteRecursively()
+                else -> if (System.currentTimeMillis() - child.lastModified() > STALE_PART_MS) child.delete()
             }
         }
     }
@@ -109,10 +184,15 @@ class PackManager(context: Context) {
         val stage = File(root, ".${entry.id}.stage")
         val destination = File(root, entry.id)
         val backup = File(root, ".${entry.id}.backup")
+        var activated = false
         try {
             download(entry, archive)
             currentCoroutineContext().ensureActive()
-            check(sha256(archive) == entry.sha256) { "Pack archive SHA-256 verification failed" }
+            val digest = sha256(archive)
+            if (digest != entry.sha256) {
+                archive.delete() // corrupt bytes must not be resumed
+                error("Pack archive SHA-256 verification failed")
+            }
             if (stage.exists()) stage.deleteRecursively()
             stage.mkdirs()
             val (_, packJson) = stageArchive(archive, stage, entry.bytes, entry.assetName)
@@ -123,12 +203,15 @@ class PackManager(context: Context) {
             try {
                 check(stage.renameTo(destination)) { "Could not activate new pack" }
                 backup.deleteRecursively()
+                activated = true
             } catch (failure: Throwable) {
                 if (backup.exists()) backup.renameTo(destination)
                 throw failure
             }
         } finally {
-            archive.delete()
+            // A failed or cancelled install keeps the partial archive so the
+            // next attempt resumes instead of restarting from zero.
+            if (activated) archive.delete()
             stage.deleteRecursively()
             if (backup.exists() && !destination.exists()) backup.renameTo(destination)
             mutableProgress.value = null
@@ -163,6 +246,7 @@ class PackManager(context: Context) {
      */
     suspend fun importArchive(uri: Uri, displayName: String?): String = installMutex.withLock {
         withContext(Dispatchers.IO) {
+        app.closeTranslatorIfInitialized()
         val archive = File(root, ".import.zip.part")
         val stage = File(root, ".import.stage")
         var destination: File? = null
@@ -380,44 +464,13 @@ class PackManager(context: Context) {
 
     /** Loads config, tokenizer, and all three ONNX graphs for real validation. */
     private fun validateMarian(stage: File, files: List<MarianPackFile>, layout: ArchiveLayout.Marian, displayName: String?): JSONObject {
-        val config = MarianConfig.load(stage)
-        val tokenizer = MarianTokenizer(
-            File(stage, "source.spm").readBytes(),
-            File(stage, "vocab.json").readBytes(),
+        // Real validation lives in Rust: config + tokenizer cross-checks and
+        // all three ONNX graphs opened against their declared names.
+        val probe = JSONObject(
+            NativeEngine.probeMarian(stage.absolutePath, NativeEngine.dylibPath(app)),
         )
-        require(tokenizer.eosTokenId == config.eosTokenId) { "vocab.json eos id disagrees with config.json" }
-        require(tokenizer.unknownTokenId == 1) { "vocab.json does not map <unk> to id 1" }
-
-        val options = OrtSession.SessionOptions()
-        try {
-            OrtEnvironment.getEnvironment().createSession(File(stage, "encoder_model_int8.onnx").absolutePath, options).use { session ->
-                require("input_ids" in session.inputNames && "attention_mask" in session.inputNames) {
-                    "Encoder graph does not expose input_ids/attention_mask"
-                }
-                require(session.outputNames.isNotEmpty()) { "Encoder graph has no outputs" }
-            }
-            OrtEnvironment.getEnvironment().createSession(File(stage, "decoder_model_int8.onnx").absolutePath, options).use { session ->
-                for (name in listOf("encoder_attention_mask", "input_ids", "encoder_hidden_states")) {
-                    require(name in session.inputNames) { "Decoder graph is missing input '$name'" }
-                }
-                require("logits" in session.outputNames) { "Decoder graph has no logits output" }
-                require(session.outputNames.any { it.startsWith("present.") }) { "Decoder graph has no KV outputs" }
-            }
-            OrtEnvironment.getEnvironment().createSession(File(stage, "decoder_with_past_model_int8.onnx").absolutePath, options).use { session ->
-                // The cached graph takes encoder information only through the
-                // encoder KV cache; it has no encoder_hidden_states input.
-                require("encoder_attention_mask" in session.inputNames && "input_ids" in session.inputNames) {
-                    "decoder_with_past graph is missing encoder_attention_mask or input_ids"
-                }
-                require(session.inputNames.any { it.startsWith("past_key_values.") }) {
-                    "decoder_with_past graph does not accept a KV cache"
-                }
-                require("logits" in session.outputNames) { "decoder_with_past graph has no logits output" }
-                require(session.outputNames.any { it.startsWith("present.") }) { "decoder_with_past graph has no KV outputs" }
-            }
-        } finally {
-            options.close()
-        }
+        val numBeams = probe.getInt("numBeams")
+        val maxLength = probe.getInt("maxLength")
 
         val modelBytes = files.filter { it.name in MarianPack.ONNX_FILES }.sumOf { it.bytes }
         val version = MarianPack.deriveVersion(files)
@@ -431,42 +484,17 @@ class PackManager(context: Context) {
             files = files,
             modelBytes = modelBytes,
             maxWorkingSetBytes = modelBytes + 192L * 1024 * 1024,
-            numBeams = config.numBeams,
-            maxNewTokens = minOf(160, config.maxLength - 1),
+            numBeams = numBeams,
+            maxNewTokens = minOf(160, maxLength - 1),
             lengthPenalty = MarianPack.LENGTH_PENALTY_DEFAULT,
             noRepeatNgramSize = MarianPack.NO_REPEAT_NGRAM_DEFAULT,
         )
     }
 
     private suspend fun download(entry: PackEntry, output: File) {
-        var connection: HttpURLConnection? = null
-        try {
-            connection = openHttps(entry.url)
-            connection.connectTimeout = 15_000; connection.readTimeout = 30_000
-            check(connection.responseCode in 200..299) { "Pack download failed (HTTP ${connection.responseCode})" }
-            require(connection.url.protocol == "https" && connection.url.host.lowercase(Locale.ROOT) in setOf("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")) { "Unapproved redirect host" }
-            val expected = connection.contentLengthLong
-            if (expected > 0) require(expected <= 2L * 1024 * 1024 * 1024 && expected == entry.bytes) { "Pack size differs from catalog" }
-            var total = 0L
-            var lastProgressAt = 0L
-            connection.inputStream.use { input -> FileOutputStream(output).use { file ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val read = input.read(buffer); if (read < 0) break
-                    total += read
-                    require(total <= entry.bytes) { "Pack exceeds declared size" }
-                    file.write(buffer, 0, read)
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    if (now - lastProgressAt >= 500 || total == entry.bytes) {
-                        mutableProgress.value = DownloadProgress(entry.id, total, entry.bytes, true)
-                        lastProgressAt = now
-                    }
-                }
-                file.fd.sync()
-            } }
-            require(total == entry.bytes) { "Pack download was truncated" }
-        } finally { connection?.disconnect() }
+        assetHttp.fetch(entry.url, output, entry.bytes) { received ->
+            mutableProgress.value = DownloadProgress(entry.id, received, entry.bytes, true)
+        }
     }
 
     private suspend fun extractBounded(zip: File, destination: File, archiveSize: Long) {
@@ -503,13 +531,16 @@ class PackManager(context: Context) {
     }
 
     private fun checkModelLoads(model: File, pack: InstalledPack) {
-        val options = OrtSession.SessionOptions()
-        try {
-            OrtEnvironment.getEnvironment().createSession(model.absolutePath, options).use { session ->
-                require(session.inputNames == setOf(pack.inputIdsName, pack.attentionMaskName)) { "ONNX graph inputs do not match the pack contract" }
-                require(pack.outputLogitsName in session.outputNames) { "ONNX graph logits output is missing" }
-            }
-        } finally { options.close() }
+        // Full load in Rust: vocab.txt plus the exact graph-name contract.
+        val packDir = model.parentFile?.absolutePath
+            ?: error("pack directory missing for ${model.name}")
+        NativeEngine.probeLegacy(
+            packDir,
+            NativeEngine.dylibPath(app),
+            pack.inputIdsName,
+            pack.attentionMaskName,
+            pack.outputLogitsName,
+        )
     }
 
     private fun requestText(address: String): String {
@@ -566,3 +597,6 @@ class PackManager(context: Context) {
 }
 
 data class DownloadProgress(val id: String, val received: Long, val total: Long, val active: Boolean)
+
+/** Partial download archives older than this are dropped on startup. */
+private const val STALE_PART_MS = 14L * 24 * 60 * 60 * 1000
