@@ -77,6 +77,10 @@ impl MarianTokenizer {
         for id in ids {
             pieces.push(self.piece(id)?.to_string());
         }
+        // encode_source appends EOS; the reference piece lists stop before it.
+        if pieces.last().map(String::as_str) == Some("</s>") {
+            pieces.pop();
+        }
         Ok(pieces)
     }
 
