@@ -110,27 +110,42 @@ internal fun HomeScreen(
             notificationsGranted = notificationsGranted,
         )
 
-        Text("Language pair", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        OutlinedButton(
-            onClick = { if (!active) pairSheet = true },
-            enabled = !active,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
+        androidx.compose.material3.Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Icon(Icons.Default.SwapHoriz, contentDescription = null)
-            Spacer(Modifier.width(10.dp))
-            Text(pair.label, style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.weight(1f))
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Change pair")
-        }
+            Column(
+                Modifier.fillMaxWidth().padding(TysSpacing.screen),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    "Language pair",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                OutlinedButton(
+                    onClick = { if (!active) pairSheet = true },
+                    enabled = !active,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) {
+                    Icon(Icons.Default.SwapHoriz, contentDescription = null)
+                    Spacer(Modifier.width(10.dp))
+                    Text(pair.label, style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.weight(1f))
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Change pair")
+                }
 
-        Button(
-            onClick = if (active) onStop else onStart,
-            enabled = active || pairReady,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) {
-            Icon(if (active) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
-            Spacer(Modifier.size(10.dp))
-            Text(if (active) "Stop translation" else "Start translation", style = MaterialTheme.typography.titleSmall)
+                Button(
+                    onClick = if (active) onStop else onStart,
+                    enabled = active || pairReady,
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                ) {
+                    Icon(if (active) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.size(10.dp))
+                    Text(if (active) "Stop translation" else "Start translation", style = MaterialTheme.typography.titleSmall)
+                }
+            }
         }
 
         if (packsError != null) {
@@ -207,7 +222,7 @@ private fun StatusHero(
                         LoadingIndicator(Modifier.size(36.dp))
                     } else {
                         Icon(
-                            Icons.Default.SwapHoriz,
+                            if (packReady && overlayGranted) Icons.Default.CheckCircle else Icons.Default.SwapHoriz,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(36.dp),
@@ -303,20 +318,41 @@ private fun StatCell(label: String, value: String) {
 
 @Composable
 private fun PrivacyNotes(onOpenPacks: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Private by design", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Text(
-            "Screen frames and recognized text stay on this device. Network access is used only when you explicitly discover or download a language pack.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        NoteCard(
+            title = "Private by design",
+            body = "Screen frames and recognized text stay on this device. Network access is used only when you explicitly discover or download a language pack.",
+            action = {
+                TextButton(onClick = onOpenPacks) { Text("Get a language pack") }
+            },
         )
-        TextButton(onClick = onOpenPacks) { Text("Get a language pack") }
-        Text("How overlays work", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Text(
-            "Android does not let apps rewrite another app's framebuffer. This app composes a touch-through overlay above it; protected content may be unavailable, and textured backgrounds can be imperfectly reconstructed.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        NoteCard(
+            title = "How overlays work",
+            body = "Android does not let apps rewrite another app's framebuffer. This app composes a touch-through overlay above it; protected content may be unavailable, and textured backgrounds can be imperfectly reconstructed.",
         )
+    }
+}
+
+/** Small tonal card used for Home's explanatory notes. */
+@Composable
+private fun NoteCard(title: String, body: String, action: (@Composable () -> Unit)? = null) {
+    androidx.compose.material3.Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = TysSpacing.screen, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (action != null) action()
+        }
     }
 }
 

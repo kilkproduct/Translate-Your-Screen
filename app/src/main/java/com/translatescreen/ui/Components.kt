@@ -1,5 +1,6 @@
 package com.translatescreen.ui
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,19 +21,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
-/** Section heading with an optional trailing caption, used by every screen. */
+/**
+ * Section heading with an optional trailing caption, used by every screen.
+ * Rendered as an uppercase overline in the brand color so grouped content
+ * reads as one system across Home, Packs, Settings and Developer.
+ */
 @Composable
 internal fun SectionHeader(title: String, caption: String? = null, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().padding(top = TysSpacing.section),
+        modifier.fillMaxWidth().padding(top = TysSpacing.section, bottom = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Bottom,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+            title.uppercase(Locale.ROOT),
+            style = MaterialTheme.typography.labelLarge,
+            letterSpacing = 1.2.sp,
+            color = MaterialTheme.colorScheme.primary,
+        )
         if (caption != null) {
             Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -48,7 +59,7 @@ internal fun StatusPill(text: String, tone: PillTone, modifier: Modifier = Modif
         PillTone.Attention -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
         PillTone.Error -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
     }
-    Surface(color = container, shape = MaterialTheme.shapes.small, modifier = modifier) {
+    Surface(color = container, shape = CircleShape, modifier = modifier) {
         Text(
             text,
             style = MaterialTheme.typography.labelMedium,
@@ -77,14 +88,14 @@ internal fun EmptyState(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = MaterialTheme.shapes.extraLarge,
         ) {
             Icon(
                 icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(14.dp).size(28.dp),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(16.dp).size(28.dp),
             )
         }
         Text(headline, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)

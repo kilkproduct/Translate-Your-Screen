@@ -38,6 +38,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
+/** Tonal container that groups one settings section. */
+@Composable
+private fun SettingsCard(padding: Int = 16, content: @Composable () -> Unit) {
+    androidx.compose.material3.Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(
+                horizontal = if (padding == 0) 0.dp else TysSpacing.section,
+                vertical = if (padding == 0) 0.dp else TysSpacing.section,
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (padding == 0) 0.dp else 10.dp),
+        ) { content() }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsScreen(
@@ -55,62 +73,65 @@ internal fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         SectionHeader("Appearance")
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            ThemeMode.entries.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = mode == option,
-                    onClick = { onMode(option) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = ThemeMode.entries.size),
-                ) { Text(option.name.lowercase().replaceFirstChar { it.titlecase() }) }
+        SettingsCard {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                ThemeMode.entries.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        selected = mode == option,
+                        onClick = { onMode(option) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = ThemeMode.entries.size),
+                    ) { Text(option.name.lowercase().replaceFirstChar { it.titlecase() }) }
+                }
             }
+            Text(
+                "System follows your device setting. Colors use the app's own palette in light and dark.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Text(
-            "System follows your device setting. Colors use the app's own palette in light and dark.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        HorizontalDivider(Modifier.padding(vertical = TysSpacing.section))
 
         SectionHeader("Developer")
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Developer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Show live pipeline, memory, stage timing and backend diagnostics. Disabled by default.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        SettingsCard {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Developer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Show live pipeline, memory, stage timing and backend diagnostics. Disabled by default.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = developerEnabled, onCheckedChange = onDeveloper)
             }
-            Switch(checked = developerEnabled, onCheckedChange = onDeveloper)
         }
 
-        HorizontalDivider(Modifier.padding(vertical = TysSpacing.section))
-
         SectionHeader("Translation")
-        Text(
-            "Frame sampling and tile sensitivity use conservative built-in defaults tuned for readability over speed. Language packs are never downloaded automatically; the app fetches a catalog only when you press Check packs.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-
-        HorizontalDivider(Modifier.padding(vertical = TysSpacing.section))
+        SettingsCard {
+            Text(
+                "Frame sampling and tile sensitivity use conservative built-in defaults tuned for readability over speed. Language packs are never downloaded automatically; the app fetches a catalog only when you press Check packs.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
 
         SectionHeader("Privacy")
-        ListItem(
-            headlineContent = { Text("Offline by default") },
-            supportingContent = {
-                Text("No telemetry, analytics, accounts, ads, cloud OCR or cloud translation. Network use is limited to explicit pack catalog and download actions.")
-            },
-            leadingContent = { Icon(Icons.Default.Shield, contentDescription = null) },
-        )
-        ListItem(
-            headlineContent = { Text("Open-source licenses") },
-            supportingContent = { Text("SentencePiece, Transformers and ONNX Runtime notices") },
-            leadingContent = { Icon(Icons.Default.Info, contentDescription = null) },
-        )
-        TextButton(onClick = { showLicenses = true }) { Text("View license notices") }
+        SettingsCard(padding = 0) {
+            ListItem(
+                headlineContent = { Text("Offline by default") },
+                supportingContent = {
+                    Text("No telemetry, analytics, accounts, ads, cloud OCR or cloud translation. Network use is limited to explicit pack catalog and download actions.")
+                },
+                leadingContent = { Icon(Icons.Default.Shield, contentDescription = null) },
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            ListItem(
+                headlineContent = { Text("Open-source licenses") },
+                supportingContent = { Text("SentencePiece, Transformers and ONNX Runtime notices") },
+                leadingContent = { Icon(Icons.Default.Info, contentDescription = null) },
+            )
+            TextButton(onClick = { showLicenses = true }, modifier = Modifier.padding(start = 4.dp)) { Text("View license notices") }
+        }
 
         Spacer(Modifier.height(24.dp))
     }

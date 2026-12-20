@@ -64,6 +64,19 @@ internal data class MarianPack(
             "decoder_with_past_model_int8.onnx",
         )
 
+        /**
+         * Stable content version: the first 12 hex characters of SHA-256 over
+         * the ASCII SHA-256 digests of every file, ordered by file name.
+         * `scripts/build-pack-index.py` (the release publisher) computes the
+         * identical value for packs-index.json; `MarianPackVersionTest` pins
+         * the shared vector.
+         */
+        fun deriveVersion(files: List<MarianPackFile>): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            files.sortedBy { it.name }.forEach { digest.update(it.sha256.toByteArray(Charsets.US_ASCII)) }
+            return digest.digest().joinToString("") { "%02x".format(it) }.substring(0, 12)
+        }
+
         fun parse(json: JSONObject): MarianPack {
             require(json.getString("format") == FORMAT) { "Unsupported model format" }
             val runtime = json.getJSONObject("runtime")

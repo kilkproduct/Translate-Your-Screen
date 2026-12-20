@@ -14,12 +14,23 @@ A GitHub Release may contain `packs-index.json` and zero or more archives. Disco
 | --- | --- |
 | `id` | Unique lowercase ID matching `[a-z0-9][a-z0-9-]{1,63}` |
 | `source`, `target` | One supported pair: `zh-en`, `en-zh`, `es-zh` |
-| `version` | Human-readable model version |
+| `version` | Model version: human-readable for legacy packs; for Marian packs the 12-hex content version `MarianPack.deriveVersion()` synthesizes (SHA-256 over the sorted per-file ASCII digests), so catalog installs pass the metadata-match check |
 | `assetName` | Exact ZIP asset filename on this release |
 | `sha256` | 64-character lowercase hex SHA-256 of the complete ZIP |
 | `bytes` | Exact ZIP byte length (also checked against release metadata) |
 
 URLs in the index are not accepted. App download URLs are resolved from the GitHub Release API and restricted to HTTPS GitHub release asset hosts. SHA-256 detects archive corruption/substitution relative to the catalog; the index itself is not cryptographically signed by this app.
+
+### Publishing
+
+`.github/workflows/publish-language-pack.yml` builds the index from the reference archive and publishes (or refreshes) the `language-packs-v1` release:
+
+1. Trigger with `git tag packs-v1 && git push origin packs-v1` (or run the workflow manually).
+2. The runner downloads the model archive from its canonical URL and checks the SHA-256 pinned in the workflow.
+3. `scripts/build-pack-index.py` verifies the archive contains exactly the eight required files under the pair directory, then writes `packs-index.json` with the per-file digests, the derived content `version`, and the ZIP digest/size.
+4. The workflow creates (or refreshes, `--clobber`) a non-draft, non-prerelease release carrying `packs-index.json` plus the ZIP, and asserts both assets are present.
+
+The index `version` is produced by the same algorithm as `MarianPack.deriveVersion()`; `MarianPackVersionTest` pins the shared test vector on the JVM side, and the workflow announces the built index as a `::notice` annotation for verification.
 
 ## Archive contents
 
@@ -83,7 +94,7 @@ The app downloads only on an explicit user action, verifies archive SHA and leng
 
 ## MarianMT model archives (`tys-marian-mt-v1`)
 
-MarianMT zh/en/es models are installed with **Import archive** on the Packs screen (Storage Access Framework); the file picker reads only the document the user chooses, and the GitHub release catalog is not contacted. The expected archive is the published `mt-zh-en.zip`-style release zip (SHA-256 `5fed6e1ccf29058586f73b8e7345ebc41acc447310ae207a27a25b38894997c2` for the reference model).
+MarianMT zh/en/es models install from **Import archive** on the Packs screen (Storage Access Framework; the file picker reads only the document the user chooses) or from the GitHub release catalog (`install()` runs the same layout detection, extraction, digest and metadata checks as import). The expected archive is the published `mt-zh-en.zip`-style release zip (SHA-256 `5fed6e1ccf29058586f73b8e7345ebc41acc447310ae207a27a25b38894997c2` for the reference model).
 
 ### Archive layout
 

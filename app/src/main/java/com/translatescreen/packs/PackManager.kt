@@ -115,12 +115,8 @@ class PackManager(context: Context) {
             check(sha256(archive) == entry.sha256) { "Pack archive SHA-256 verification failed" }
             if (stage.exists()) stage.deleteRecursively()
             stage.mkdirs()
-            extractBounded(archive, stage, entry.bytes)
-            val metadata = InstalledPack.parse(JSONObject(File(stage, "pack.json").readText()))
-            require(metadata.id == entry.id && metadata.source == entry.source && metadata.target == entry.target && metadata.version == entry.version) { "Pack metadata does not match the catalog" }
-            require(Build.VERSION.SDK_INT >= metadata.minAndroidApi && Build.SUPPORTED_ABIS.any { it in metadata.supportedAbis }) { "Pack is not compatible with this Android device" }
-            verifyPackFiles(stage, metadata)
-            checkModelLoads(File(stage, "model.onnx"), metadata)
+            val (_, packJson) = stageArchive(archive, stage, entry.bytes, entry.assetName)
+            requireIdentityMatches(packJson, entry)
             currentCoroutineContext().ensureActive()
             if (backup.exists()) backup.deleteRecursively()
             if (destination.exists()) check(destination.renameTo(backup)) { "Could not preserve previous pack" }
@@ -196,31 +192,7 @@ class PackManager(context: Context) {
             if (stage.exists()) stage.deleteRecursively()
             stage.mkdirs()
 
-            val layout = detectLayout(zipEntryNames(archive), displayName)
-            val id: String
-            val packJson: JSONObject
-            when (layout) {
-                is ArchiveLayout.Legacy -> {
-                    extractBounded(archive, stage, total)
-                    val metadata = InstalledPack.parse(JSONObject(File(stage, "pack.json").readText()))
-                    require(Build.VERSION.SDK_INT >= metadata.minAndroidApi && Build.SUPPORTED_ABIS.any { it in metadata.supportedAbis }) {
-                        "Pack is not compatible with this Android device"
-                    }
-                    verifyPackFiles(stage, metadata)
-                    checkModelLoads(File(stage, "model.onnx"), metadata)
-                    id = metadata.id
-                    packJson = JSONObject(File(stage, "pack.json").readText())
-                }
-                is ArchiveLayout.Marian -> {
-                    val files = extractMarian(archive, stage, layout.prefix, total)
-                    packJson = validateMarian(stage, files, layout, displayName)
-                    val parsed = MarianPack.parse(packJson)
-                    require(Build.VERSION.SDK_INT >= parsed.minAndroidApi && Build.SUPPORTED_ABIS.any { it in parsed.supportedAbis }) {
-                        "Pack is not compatible with this Android device"
-                    }
-                    id = parsed.id
-                }
-            }
+            val (id, _) = stageArchive(archive, stage, total, displayName)
             currentCoroutineContext().ensureActive()
 
             val dest = File(root, id)
@@ -245,6 +217,54 @@ class PackManager(context: Context) {
             if (bk != null && dest != null && bk.exists() && !dest.exists()) bk.renameTo(dest)
             mutableProgress.value = null
         }
+        }
+    }
+
+    /**
+     * Detects the archive layout (legacy three-file pack or a MarianMT model
+     * directory), extracts it into [stage] with bounds and digests, fully
+     * validates contents (config, tokenizer, all three ONNX graphs, device
+     * ABI), persists `pack.json` for Marian packs, and returns the installed
+     * id together with the pack metadata. Shared by SAF import and catalog
+     * install so both accept the same real-world archives.
+     */
+    private suspend fun stageArchive(archive: File, stage: File, archiveBytes: Long, displayName: String?): Pair<String, JSONObject> {
+        val layout = detectLayout(zipEntryNames(archive), displayName)
+        return when (layout) {
+            is ArchiveLayout.Legacy -> {
+                extractBounded(archive, stage, archiveBytes)
+                val json = JSONObject(File(stage, "pack.json").readText())
+                val metadata = InstalledPack.parse(json)
+                require(Build.VERSION.SDK_INT >= metadata.minAndroidApi && Build.SUPPORTED_ABIS.any { it in metadata.supportedAbis }) {
+                    "Pack is not compatible with this Android device"
+                }
+                verifyPackFiles(stage, metadata)
+                checkModelLoads(File(stage, "model.onnx"), metadata)
+                metadata.id to json
+            }
+            is ArchiveLayout.Marian -> {
+                val files = extractMarian(archive, stage, layout.prefix, archiveBytes)
+                val json = validateMarian(stage, files, layout, displayName)
+                val parsed = MarianPack.parse(json)
+                require(Build.VERSION.SDK_INT >= parsed.minAndroidApi && Build.SUPPORTED_ABIS.any { it in parsed.supportedAbis }) {
+                    "Pack is not compatible with this Android device"
+                }
+                // Persist the synthesized metadata: installed() and the
+                // translator both read pack.json from the pack directory.
+                File(stage, "pack.json").writeText(json.toString())
+                parsed.id to json
+            }
+        }
+    }
+
+    /** A downloaded pack must be exactly the pack the catalog described. */
+    private fun requireIdentityMatches(packJson: JSONObject, entry: PackEntry) {
+        val identity = when (packJson.optString("format")) {
+            MarianPack.FORMAT -> MarianPack.parse(packJson).let { Triple(it.id, it.source, it.target) to it.version }
+            else -> InstalledPack.parse(packJson).let { Triple(it.id, it.source, it.target) to it.version }
+        }
+        require(identity.first == Triple(entry.id, entry.source, entry.target) && identity.second == entry.version) {
+            "Pack metadata does not match the catalog"
         }
     }
 
@@ -400,10 +420,7 @@ class PackManager(context: Context) {
         }
 
         val modelBytes = files.filter { it.name in MarianPack.ONNX_FILES }.sumOf { it.bytes }
-        val version = MessageDigest.getInstance("SHA-256").let { digest ->
-            files.sortedBy { it.name }.forEach { digest.update(it.sha256.toByteArray(Charsets.US_ASCII)) }
-            digest.digest().joinToString("") { "%02x".format(it) }.substring(0, 12)
-        }
+        val version = MarianPack.deriveVersion(files)
         val pairName = "${layout.source}→${layout.target}"
         return MarianPack.synthesize(
             id = "mt-${layout.source}-${layout.target}",
