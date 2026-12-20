@@ -110,7 +110,7 @@ jobs:
           # libonnxruntime.so from the same onnxruntime==1.20.0 install the
           # goldens were just generated with, and hand the tests the model.
           export TYS_MODEL_DIR="${{ steps.marian-model.outputs.dir }}"
-          export ORT_DYLIB_PATH="$(python3 -c 'import glob, os, onnxruntime; print(glob.glob(os.path.join(os.path.dirname(onnxruntime.__file__), "capi", "libonnxruntime*.so*"))[0])')"
+          export ORT_DYLIB_PATH="$(python3 -c 'import glob, os, onnxruntime; print(glob.glob(os.path.join(os.path.dirname(onnxruntime.__file__), "capi", "libonnxruntime.so*"))[0])')"
           export TYS_BENCHMARK_OUTPUT="$(pwd)/ci-logs/marian-benchmark.json"
           echo "ORT_DYLIB_PATH=$ORT_DYLIB_PATH"
           cargo test --manifest-path native/Cargo.toml -- --nocapture 2>&1 | tee ci-logs/rust-tests.log
