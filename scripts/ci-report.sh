@@ -16,18 +16,25 @@ emit() {
 }
 
 # Priority sections so the important detail always survives the size cap:
-# 1) failing tests with their assertion/stack context,
-# 2) Kotlin compiler diagnostics (K2 prints message + Location blocks),
-# 3) a tail of generic error matches as fallback.
+# 1) Rust compiler diagnostics (error[E....] titles + --> source spans),
+# 2) failing tests with their assertion/stack context,
+# 3) Kotlin compiler diagnostics (K2 prints message + Location blocks),
+# 4) a tail of generic error matches as fallback.
+rust_errors="$(grep -E '^(error\[E[0-9]+\]|error:|  --> |[[:space:]]+--> )' "$log" | head -n 160)"
 test_failures="$(grep -E -A8 'FAILED$|AssertionError|expected:|ArrayComparisonFailure|Caused by:' "$log" | head -n 160)"
 kotlin_errors="$(grep -E -B2 -A2 'Location: .*\.kt' "$log" | head -n 240)"
 general="$(grep -E -i -n '(^|[[:space:]])(error|failed|failure|fatal|panicked)(:|[[:space:]]|$)|Caused by:|What went wrong:|^e: |^FAILURE:|tests? failed' "$log" | tail -n 80)"
-if [ -z "$test_failures$kotlin_errors$general" ]; then
+if [ -z "$rust_errors$test_failures$kotlin_errors$general" ]; then
   general="$(tail -n 40 "$log")"
 fi
 excerpt=""
+if [ -n "$rust_errors" ]; then
+  excerpt="Rust compiler diagnostics:
+${rust_errors}
+"
+fi
 if [ -n "$test_failures" ]; then
-  excerpt="Failing tests and assertions:
+  excerpt="${excerpt}Failing tests and assertions:
 ${test_failures}
 "
 fi

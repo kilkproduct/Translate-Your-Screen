@@ -256,10 +256,10 @@ impl LegacyEngine {
 
     /// Argmax over the correct logits row, mirroring the Kotlin shape logic.
     fn next_token(&self, value: &Value, sequence_length: usize) -> Result<i32, String> {
-        let view = value
+        let tensor = value
             .try_extract::<f32>()
-            .map_err(|e| format!("logits: {e}"))?
-            .view();
+            .map_err(|e| format!("logits: {e}"))?;
+        let view = tensor.view();
         let shape = view.shape().to_vec();
         let vocab_size = self.vocabulary.len();
         if shape.is_empty() || *shape.last().unwrap() != vocab_size {

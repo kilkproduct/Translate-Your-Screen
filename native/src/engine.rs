@@ -265,10 +265,10 @@ impl MarianEngine {
             .encoder
             .run(values)
             .map_err(|e| format!("encoder run: {e}"))?;
-        let view = outputs[0]
+        let tensor = outputs[0]
             .try_extract::<f32>()
-            .map_err(|e| format!("encoder output: {e}"))?
-            .view();
+            .map_err(|e| format!("encoder output: {e}"))?;
+        let view = tensor.view();
         let dims = view.shape().to_vec();
         if dims.len() != 3 || dims[0] != 1 {
             return Err(format!("Unexpected encoder output shape {dims:?}"));
@@ -302,10 +302,10 @@ impl MarianEngine {
                 .iter()
                 .position(|o| o.name == name)
                 .ok_or_else(|| format!("missing output {name}"))?;
-            let view = outputs[index]
+            let tensor = outputs[index]
                 .try_extract::<f32>()
-                .map_err(|e| format!("{name}: {e}"))?
-                .view();
+                .map_err(|e| format!("{name}: {e}"))?;
+            let view = tensor.view();
             let dims = view.shape().to_vec();
             if dims.len() != 4 {
                 return Err(format!("Unexpected KV shape {dims:?} for {name}"));
@@ -414,7 +414,30 @@ impl MarianEngine {
                     .map_err(|e| format!("input_ids shape: {e}"))?;
                 let mask_cow = CowArray::from(mask);
                 let ids_cow = CowArray::from(ids);
-                let mut kv_cows: Vec<CowArray<f32, IxDyn>> = Vec::new();
+                // Pass 1: materialize every KV tensor into a stable container.
+                // `Value::from_array` borrows its CowArray, so the cows must
+                // already live at their final address before any Value exists
+                // (pushing them afterwards would move borrowed data).
+                let mut kv_cows: Vec<(String, CowArray<f32, IxDyn>)> = Vec::new();
+                for input in &self.decoder_with_past.inputs {
+                    if !input.name.starts_with("past_key_values.") {
+                        continue;
+                    }
+                    let slot = enc_past
+                        .iter()
+                        .chain(dec_past.iter())
+                        .find(|k| k.feed_name == input.name)
+                        .ok_or_else(|| format!("missing KV slot for {}", input.name))?;
+                    let arr = ArrayD::from_shape_vec(
+                        IxDyn(&slot.shape.clone()),
+                        slot.data.clone(),
+                    )
+                    .map_err(|e| format!("KV {} shape: {e}", slot.feed_name))?;
+                    kv_cows.push((input.name.clone(), CowArray::from(arr)));
+                }
+                // Pass 2: build the input Values; KV entries borrow from
+                // `kv_cows` (never mutated below) and the cows outlive
+                // `values` by declaration order.
                 let mut values: Vec<Value> = Vec::new();
                 for input in &self.decoder_with_past.inputs {
                     // Every branch yields a `Value` (errors propagate as
@@ -426,21 +449,13 @@ impl MarianEngine {
                         Value::from_array(self.decoder_with_past.allocator(), &ids_cow)
                             .map_err(|e| format!("with-past ids: {e}"))?
                     } else if input.name.starts_with("past_key_values.") {
-                        let slot = enc_past
+                        let cow = kv_cows
                             .iter()
-                            .chain(dec_past.iter())
-                            .find(|k| k.feed_name == input.name)
-                            .ok_or_else(|| format!("missing KV slot for {}", input.name))?;
-                        let arr = ArrayD::from_shape_vec(
-                            IxDyn(&slot.shape.clone()),
-                            slot.data.clone(),
-                        )
-                        .map_err(|e| format!("KV {} shape: {e}", slot.feed_name))?;
-                        let cow = CowArray::from(arr);
-                        let v = Value::from_array(self.decoder_with_past.allocator(), &cow)
-                            .map_err(|e| format!("KV value: {e}"))?;
-                        kv_cows.push(cow);
-                        v
+                            .find(|(name, _)| *name == input.name)
+                            .map(|(_, cow)| cow)
+                            .ok_or_else(|| format!("missing KV tensor for {}", input.name))?;
+                        Value::from_array(self.decoder_with_past.allocator(), cow)
+                            .map_err(|e| format!("KV value: {e}"))?
                     } else {
                         return Err(format!("unexpected with-past input {}", input.name));
                     };
@@ -473,10 +488,10 @@ impl MarianEngine {
                     if !name.starts_with("present.") {
                         continue;
                     }
-                    let view = output
+                    let tensor = output
                         .try_extract::<f32>()
-                        .map_err(|e| format!("{name}: {e}"))?
-                        .view();
+                        .map_err(|e| format!("{name}: {e}"))?;
+                    let view = tensor.view();
                     let dims = view.shape().to_vec();
                     let data: Vec<f32> = view.iter().copied().collect();
                     if let Some(slot) = dec_past.iter_mut().find(|k| k.out_name == name) {
@@ -655,7 +670,7 @@ pub fn probe_marian(pack_dir: &Path) -> Result<String, String> {
     if tokenizer.eos_token_id != config.eos_token_id {
         return Err("vocab.json eos id disagrees with config.json".into());
     }
-    if tokenizer.unknown_token_id != 1 {
+    if tokenizer.unk_token_id != 1 {
         return Err("vocab.json does not map <unk> to id 1".into());
     }
 
@@ -721,10 +736,10 @@ pub fn probe_marian(pack_dir: &Path) -> Result<String, String> {
 
 /// Reads `[n, 1, V]` logits into n row vectors of V floats.
 fn read_logits(value: &Value) -> Result<Vec<Vec<f32>>, String> {
-    let view = value
+    let tensor = value
         .try_extract::<f32>()
-        .map_err(|e| format!("logits: {e}"))?
-        .view();
+        .map_err(|e| format!("logits: {e}"))?;
+    let view = tensor.view();
     let dims = view.shape().to_vec();
     if dims.len() != 3 || dims[1] != 1 {
         return Err(format!("Unexpected logits shape {dims:?}"));
