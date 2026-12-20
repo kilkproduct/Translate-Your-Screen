@@ -118,7 +118,7 @@ impl SentencePieceModel {
         let mut starts_at = 0usize;
         let mut max_frontier = 0usize;
         while starts_at < size {
-            let mut walk = TrieWalk::default();
+            let mut walk = TrieWalk { node_pos: 0, key_pos: starts_at };
             let mut score_till_here = best_score[starts_at];
             if score_till_here < -SCORE_RESET || score_till_here > SCORE_RESET {
                 let offset = score_till_here;
