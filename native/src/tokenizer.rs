@@ -103,7 +103,7 @@ impl MarianTokenizer {
             if piece == "</s>" {
                 break;
             }
-            parts.push(piece);
+            parts.push(piece.to_string());
         }
         let joined: String = parts.concat().replace('\u{2581}', " ");
         Ok(joined.trim().to_string())

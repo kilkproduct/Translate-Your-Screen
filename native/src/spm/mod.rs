@@ -134,7 +134,8 @@ impl SentencePieceModel {
             let mut has_single_node = false;
             let mblen = normalizer::one_char_len(bytes[starts_at]).min(size - starts_at);
             while walk.key_pos < size {
-                let ret = self.trie.traverse(bytes, &mut walk, walk.key_pos + 1);
+                let next_pos = walk.key_pos + 1;
+                let ret = self.trie.traverse(bytes, &mut walk, next_pos);
                 if ret == -2 {
                     break;
                 }
