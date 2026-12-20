@@ -82,6 +82,12 @@ class OfflineTranslator(
         val result = JSONObject(NativeEngine.engineTranslate(loaded.handle, text))
         telemetry.stage("mtEncode", result.optLong("encodeMs", 0))
         telemetry.stage("mtBeam", result.optLong("beamMs", 0))
+        val steps = result.optLong("steps", 0)
+        telemetry.update {
+            copy(
+                lastDecodeSteps = steps,
+            )
+        }
         return result.getString("text")
     }
 

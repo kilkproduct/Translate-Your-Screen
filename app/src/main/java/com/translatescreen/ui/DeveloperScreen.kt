@@ -94,7 +94,7 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
         }
         installedPacks.forEach { pack ->
             KeyValueRow(
-                pack.displayName ?: "${languageName(pack.source)} to ${languageName(pack.target)}",
+                "${languageName(pack.source)} to ${languageName(pack.target)}",
                 "${pack.format} · ${formatBytes(pack.storageBytes)}",
             )
         }
@@ -113,15 +113,27 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
         DiagnosticRow("Rendering", snapshot.rendering)
 
         SectionHeader("Performance", caption = "on this device")
-        DiagnosticRow("Frame pipeline time", "${snapshot.endToEndMs} ms")
-        DiagnosticRow("Effective throughput", "%.1f fps".format(snapshot.framesPerSecond))
+        DiagnosticRow("Frame pipeline time", if (snapshot.framesProcessed > 0) formatLatency(snapshot.endToEndMs) else "Unavailable")
+        DiagnosticRow("Capture rate", formatRate(snapshot.captureFps))
+        DiagnosticRow("Processing rate", formatRate(snapshot.processingFps))
+        DiagnosticRow("Translation update rate", formatRate(snapshot.translationUpdateFps))
+        DiagnosticRow("Overlay draw rate", formatRate(snapshot.overlayFps))
+        Text("Rates count events over the last second, not device display FPS.", style = MaterialTheme.typography.bodySmall)
         if (snapshot.stageMs.isEmpty()) {
             Text("No stage timings yet. Start a translation to record them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        snapshot.stageMs.toSortedMap().forEach { (name, ms) -> DiagnosticRow("$name latency", "$ms ms") }
+        snapshot.stageMs.toSortedMap().forEach { (name, ms) -> DiagnosticRow(stageLabel(name), formatLatency(ms)) }
 
         SectionHeader("Frames and memory")
-        DiagnosticRow("Captured / processed / dropped", "${snapshot.framesCaptured} / ${snapshot.framesProcessed} / ${snapshot.framesDropped}")
+        DiagnosticRow("Captured frames", snapshot.framesCaptured.toString())
+        DiagnosticRow("Processed frames", snapshot.framesProcessed.toString())
+        DiagnosticRow("Dropped frames", snapshot.framesDropped.toString())
+        DiagnosticRow("Empty OCR results", snapshot.ocrEmptyResults.toString())
+        DiagnosticRow("Blank translations", snapshot.blankTranslations.toString())
+        DiagnosticRow("Translation errors", snapshot.translationErrors.toString())
+        DiagnosticRow("Reconstruction failures", snapshot.reconstructFailures.toString())
+        DiagnosticRow("Flat-color background fallbacks", snapshot.reconstructionFallbacks.toString())
+        DiagnosticRow("Last decode steps", if (snapshot.lastDecodeSteps > 0) snapshot.lastDecodeSteps.toString() else "Unavailable")
         DiagnosticRow("Translated blocks", snapshot.regionsDetected.toString())
         DiagnosticRow("Current / peak process PSS", "${formatBytes(snapshot.currentRamBytes)} / ${formatBytes(snapshot.peakRamBytes)}")
         if (snapshot.currentRamBytes > 0) {
@@ -220,9 +232,21 @@ private fun DiagnosticRow(label: String, value: String) {
             style = MaterialTheme.typography.bodySmall,
             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 3,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             textAlign = androidx.compose.ui.text.style.TextAlign.End,
         )
     }
+}
+
+private fun formatRate(rate: Double?): String = rate?.let { "%.1f / s".format(Locale.ROOT, it) } ?: "Unavailable"
+private fun formatLatency(ms: Long): String = if (ms >= 1_000) "%.1f s".format(Locale.ROOT, ms / 1000.0) else "$ms ms"
+private fun stageLabel(name: String): String = when (name) {
+    "mtBeam" -> "Translation decoding"
+    "mtEncode" -> "Translation encoder"
+    "textDetection+recognition" -> "OCR"
+    "modelInitialization" -> "Model initialization"
+    "overlayDraw" -> "Overlay draw"
+    "captureConversion" -> "Frame conversion"
+    "captureDelivery" -> "Capture delivery"
+    "changeDetection" -> "Change detection"
+    else -> name.replaceFirstChar { it.uppercase() }
 }

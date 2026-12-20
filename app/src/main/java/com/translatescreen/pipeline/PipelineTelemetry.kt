@@ -6,6 +6,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.atomic.AtomicLong
 
+/**
+ * Single source of truth for runtime diagnostics.
+ *
+ * Every counter and rate here is fed by an actual event at the pipeline
+ * boundary it names; nothing is derived from UI recomposition or from a
+ * single frame's latency. FPS values are sliding-window rates and stay
+ * `null` (unavailable) while no session is running, so the UI can show
+ * the difference between "not measuring" and a measured zero.
+ */
 class PipelineTelemetry {
     private val mutable = MutableStateFlow(DiagnosticsSnapshot())
     val snapshots: StateFlow<DiagnosticsSnapshot> = mutable
@@ -13,20 +22,100 @@ class PipelineTelemetry {
     private var lastPssSampleAtMs = Long.MIN_VALUE
     private var lastPssBytes = 0L
 
+    private val captureRate = FpsRate()
+    private val processRate = FpsRate()
+    private val translationRate = FpsRate()
+    private val overlayRate = FpsRate()
+
+    private fun now() = SystemClock.elapsedRealtime()
+
     @Synchronized fun update(transform: DiagnosticsSnapshot.() -> DiagnosticsSnapshot) {
-        val now = SystemClock.elapsedRealtime()
+        val now = now()
         if (lastPssSampleAtMs == Long.MIN_VALUE || now - lastPssSampleAtMs >= 1_000) {
             lastPssBytes = Debug.getPss().toLong() * 1024
             lastPssSampleAtMs = now
             peakPss.accumulateAndGet(lastPssBytes) { old, current -> maxOf(old, current) }
         }
-        mutable.value = mutable.value.transform().copy(currentRamBytes = lastPssBytes, peakRamBytes = peakPss.get())
+        val transformed = mutable.value.transform()
+        mutable.value = transformed.copy(
+            currentRamBytes = lastPssBytes,
+            peakRamBytes = peakPss.get(),
+            captureFps = if (transformed.sessionActive) captureRate.rate(now) else null,
+            processingFps = if (transformed.sessionActive) processRate.rate(now) else null,
+            translationUpdateFps = if (transformed.sessionActive) translationRate.rate(now) else null,
+            overlayFps = if (transformed.sessionActive) overlayRate.rate(now) else null,
+        )
     }
 
     fun sampleMemory() { update { this } }
 
+    /** Forces a rate refresh with no other state change (periodic tick while a session runs). */
+    fun tickRates() { update { this } }
+
     fun stage(name: String, elapsedMs: Long) {
         update { copy(stageMs = stageMs + (name to elapsedMs)) }
+    }
+
+    // ---- session lifecycle -------------------------------------------------
+
+    /** Called when capture starts: counters and rates restart with the session. */
+    @Synchronized fun sessionStarted() {
+        captureRate.reset(); processRate.reset(); translationRate.reset(); overlayRate.reset()
+        update {
+            copy(
+                sessionActive = true,
+                lastError = null,
+                framesCaptured = 0,
+                framesProcessed = 0,
+                framesDropped = 0,
+                framesPaused = 0,
+                regionsDetected = 0,
+                deferredBlocks = 0,
+                ocrEmptyResults = 0,
+                blankTranslations = 0,
+                translationErrors = 0,
+                reconstructFailures = 0,
+                reconstructionFallbacks = 0,
+                truncatedDecodes = 0,
+                lastDecodeSteps = 0,
+                endToEndMs = 0,
+                stageMs = emptyMap(),
+            )
+        }
+    }
+
+    /** Called when capture stops: rates go back to unavailable. */
+    @Synchronized fun sessionStopped() {
+        captureRate.reset(); processRate.reset(); translationRate.reset(); overlayRate.reset()
+        update { copy(sessionActive = false) }
+    }
+
+    // ---- event feeds (one call per real event) -----------------------------
+
+    @Synchronized fun onFrameCaptured() {
+        captureRate.tick(now())
+        update { copy(framesCaptured = framesCaptured + 1) }
+    }
+
+    @Synchronized fun onFrameProcessed() {
+        processRate.tick(now())
+        update { copy(framesProcessed = framesProcessed + 1) }
+    }
+
+    /** A publish that actually carried at least one translated layer. */
+    @Synchronized fun onTranslationPublished() {
+        translationRate.tick(now())
+    }
+
+    @Synchronized fun onOverlayDrawn() {
+        overlayRate.tick(now())
+    }
+
+    /** True when a translation update happened within [withinMs] (menu activity indicator). */
+    @Synchronized
+    fun recentTranslation(withinMs: Long): Boolean {
+        val newest = translationRate.newestStamp() ?: return false
+        return now() - newest <= withinMs
     }
 }
 
@@ -42,14 +131,27 @@ data class DiagnosticsSnapshot(
     val activeBackend: String = "Not initialized",
     val acceleratorAvailability: String = "Not probed",
     val lastError: String? = null,
+    val sessionActive: Boolean = false,
     val framesCaptured: Long = 0,
     val framesProcessed: Long = 0,
     val framesDropped: Long = 0,
+    val framesPaused: Long = 0,
     val regionsDetected: Long = 0,
+    val deferredBlocks: Long = 0,
+    val ocrEmptyResults: Long = 0,
+    val blankTranslations: Long = 0,
+    val translationErrors: Long = 0,
+    val reconstructFailures: Long = 0,
+    val reconstructionFallbacks: Long = 0,
+    val truncatedDecodes: Long = 0,
+    val lastDecodeSteps: Long = 0,
     val currentRamBytes: Long = 0,
     val peakRamBytes: Long = 0,
     val endToEndMs: Long = 0,
-    val stageMs: Map<String, Long> = emptyMap()
-) {
-    val framesPerSecond: Double get() = if (endToEndMs > 0) 1000.0 / endToEndMs else 0.0
-}
+    val stageMs: Map<String, Long> = emptyMap(),
+    /** Sliding-window rates, events per second. null = no session / not measuring. */
+    val captureFps: Double? = null,
+    val processingFps: Double? = null,
+    val translationUpdateFps: Double? = null,
+    val overlayFps: Double? = null,
+)

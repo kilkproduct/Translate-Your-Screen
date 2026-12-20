@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestCaptureConsent() {
+        (application as TysApplication).telemetry.update { copy(lastError = null) }
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projectionLauncher.launch(manager.createScreenCaptureIntent())
     }

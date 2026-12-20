@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
@@ -23,6 +24,10 @@ import android.os.IBinder
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Button
+import android.graphics.Color
 import androidx.core.app.NotificationCompat
 import com.translatescreen.TysApplication
 import com.translatescreen.pipeline.FrameProcessor
@@ -58,6 +63,9 @@ class ScreenTranslationService : Service() {
     private var reader: ImageReader? = null
     private var worker: HandlerThread? = null
     private var overlay: OverlayView? = null
+    private var floatingMenu: LinearLayout? = null
+    @Volatile private var translationEnabled = true
+    private var menuTicker: Runnable? = null
     private var processor: FrameProcessor? = null
     @Volatile private var frameJob: Job? = null
     private var windowManager: WindowManager? = null
@@ -97,8 +105,9 @@ class ScreenTranslationService : Service() {
         val data = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java)
             else intent?.getParcelableExtra(EXTRA_PROJECTION_DATA)
         if (resultCode == 0 || data == null) { stopSelf(); return START_NOT_STICKY }
-        startForeground(NOTIFICATION_ID, buildNotification())
         try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            else startForeground(NOTIFICATION_ID, buildNotification())
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projection = manager.getMediaProjection(resultCode, data)
             projection?.registerCallback(projectionCallback, Handler(worker!!.looper))
@@ -130,6 +139,8 @@ class ScreenTranslationService : Service() {
             }
         }
         addOverlay()
+        addFloatingMenu()
+        app.telemetry.sessionStarted()
         synchronized(frameLock) { acceptingFrames = true }
         reader!!.setOnImageAvailableListener({ sourceReader -> onFrame(sourceReader) }, Handler(worker!!.looper))
         display = projection!!.createVirtualDisplay(
@@ -165,12 +176,12 @@ class ScreenTranslationService : Service() {
     private fun onFrame(sourceReader: ImageReader) {
         val image = try { sourceReader.acquireLatestImage() } catch (_: IllegalStateException) { null } ?: return
         val telemetry = (application as TysApplication).telemetry
-        telemetry.update { copy(framesCaptured = framesCaptured + 1) }
+        telemetry.onFrameCaptured()
         val acquiredAt = System.nanoTime()
         if (image.timestamp > 0L && image.timestamp <= acquiredAt) telemetry.stage("captureDelivery", (acquiredAt - image.timestamp) / 1_000_000)
         val (completion, wasBusy) = synchronized(frameLock) {
             when {
-                !acceptingFrames -> null to false
+                !acceptingFrames || !translationEnabled -> null to false
                 !busy.compareAndSet(false, true) -> null to true
                 else -> CompletableDeferred<Unit>().also { frameCompletion = it } to false
             }
@@ -214,12 +225,16 @@ class ScreenTranslationService : Service() {
         val paddedWidth = rowStride / pixelStride
         val required = rowStride.toLong() * image.height
         require(required <= Int.MAX_VALUE) { "Screen image exceeds supported buffer size" }
-        val bytes = ByteArray(required.toInt())
         val input = plane.buffer.duplicate()
-        val n = minOf(input.remaining(), bytes.size)
-        input.get(bytes, 0, n)
         val padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
-        padded.copyPixelsFromBuffer(ByteBuffer.wrap(bytes))
+        if (input.remaining() >= required) {
+            padded.copyPixelsFromBuffer(input)
+        } else {
+            // Some producers omit padding after the last row.
+            val bytes = ByteArray(required.toInt())
+            input.get(bytes, 0, minOf(input.remaining(), bytes.size))
+            padded.copyPixelsFromBuffer(ByteBuffer.wrap(bytes))
+        }
         if (paddedWidth == image.width) return padded
         val crop = Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
         padded.recycle()
@@ -243,6 +258,47 @@ class ScreenTranslationService : Service() {
         }
         manager.addView(view, params)
         overlay = view
+    }
+
+    private fun addFloatingMenu() {
+        val manager = windowManager ?: return
+        val density = resources.displayMetrics.density
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
+            setBackgroundColor(Color.rgb(24, 38, 38))
+        }
+        val status = TextView(this).apply { setTextColor(Color.WHITE); textSize = 12f }
+        val toggle = Button(this).apply { text = "Pause"; isAllCaps = false }
+        val stop = Button(this).apply { text = "Stop"; isAllCaps = false }
+        panel.addView(status); panel.addView(toggle); panel.addView(stop)
+        toggle.setOnClickListener {
+            translationEnabled = !translationEnabled
+            toggle.text = if (translationEnabled) "Pause" else "Resume"
+        }
+        stop.setOnClickListener { stopSelf() }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.END; y = (80 * density).toInt() }
+        manager.addView(panel, params)
+        floatingMenu = panel
+        val telemetry = (application as TysApplication).telemetry
+        val ticker = object : Runnable {
+            override fun run() {
+                telemetry.tickRates()
+                val state = telemetry.snapshots.value
+                val rate = state.captureFps?.let { "%.1f".format(it) } ?: "—"
+                status.text = (if (translationEnabled) "Capture active" else "Translation paused") +
+                    "\nCapture $rate fps\n" + state.translation.take(65) +
+                    (if (state.lastError != null) "\nIssue: ${state.lastError.take(65)}" else "")
+                mainHandler.postDelayed(this, 1000)
+            }
+        }
+        menuTicker = ticker
+        mainHandler.post(ticker)
     }
 
     private fun buildNotification(): Notification {
@@ -274,6 +330,9 @@ class ScreenTranslationService : Service() {
 
     private fun stopResources() {
         val app = application as? TysApplication
+        app?.telemetry?.sessionStopped()
+        menuTicker?.let { mainHandler.removeCallbacks(it) }; menuTicker = null
+        floatingMenu?.let { runCatching { windowManager?.removeView(it) } }; floatingMenu = null
         app?.telemetry?.update { copy(capture = "Stopped", changeDetection = "Stopped", textDetection = "Stopped", recognition = "Stopped", translation = "Stopped", reconstruction = "Stopped", rendering = "Stopped", activeBackend = "Not running") }
         val pendingCompletion = synchronized(frameLock) {
             acceptingFrames = false

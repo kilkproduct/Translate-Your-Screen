@@ -279,7 +279,7 @@ private fun InstalledPackRow(
                 Spacer(Modifier.width(4.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        pack.displayName ?: "${languageName(pack.source)} to ${languageName(pack.target)}",
+                        "${languageName(pack.source)} to ${languageName(pack.target)}",
                         fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.bodyLarge,
                     )

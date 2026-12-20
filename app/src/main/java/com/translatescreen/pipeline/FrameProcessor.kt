@@ -39,7 +39,7 @@ internal class FrameProcessor(
         val coroutineContext = currentCoroutineContext()
         coroutineContext.ensureActive()
         val started = System.nanoTime()
-        telemetry.update { copy(capture = "Active", lastError = null) }
+        telemetry.update { copy(capture = "Active") }
         val width = frame.width; val height = frame.height
         val current = ByteArray(frame.byteCount)
         frame.copyPixelsToBuffer(ByteBuffer.wrap(current))
@@ -52,8 +52,8 @@ internal class FrameProcessor(
         }
         previousFrame = current; previousWidth = width; previousHeight = height
         telemetry.stage("changeDetection", elapsedMs(dirtyStart))
-        telemetry.update { copy(changeDetection = "Active; ${dirty.size} changed regions", framesProcessed = framesProcessed + 1) }
-        if (dirty.isEmpty()) { telemetry.update { copy(endToEndMs = elapsedMs(started)) }; return }
+        telemetry.update { copy(changeDetection = "Active; ${dirty.size} changed regions") }
+        if (dirty.isEmpty()) { telemetry.onFrameProcessed(); telemetry.update { copy(endToEndMs = elapsedMs(started)) }; return }
         val roi = normalizeRegions(dirty, width, height)
         telemetry.update { copy(textDetection = "Processing ${roi.size} changed areas", recognition = "Running on-device ML Kit") }
         var recognitionNanos = 0L
@@ -69,11 +69,18 @@ internal class FrameProcessor(
                 val recognitionStart = System.nanoTime()
                 val result = recognizer.process(InputImage.fromBitmap(crop, 0)).await()
                 recognitionNanos += System.nanoTime() - recognitionStart
+                if (result.textBlocks.isEmpty()) {
+                    telemetry.update { copy(ocrEmptyResults = ocrEmptyResults + 1) }
+                }
                 for (block in result.textBlocks) {
                     coroutineContext.ensureActive()
                     val blockBox = block.boundingBox ?: continue
                     val global = Rect(blockBox).apply { offset(area.left, area.top); intersect(0, 0, width, height) }
-                    if (global.isEmpty || block.text.isBlank()) continue
+                    if (global.isEmpty) continue
+                    if (block.text.isBlank()) {
+                        telemetry.update { copy(ocrEmptyResults = ocrEmptyResults + 1) }
+                        continue
+                    }
                     val key = "$source\u0000$target\u0000${block.text.trim()}"
                     val cachedTranslation = translationCache[key]
                     val translated = if (cachedTranslation != null) cachedTranslation else {
@@ -81,11 +88,20 @@ internal class FrameProcessor(
                         try { translator.translate(source, target, block.text.trim()) { coroutineContext.ensureActive() }.also { translationCache[key] = it } }
                         catch (error: kotlinx.coroutines.CancellationException) { throw error }
                         catch (error: Exception) {
-                            telemetry.update { copy(translation = "Unavailable", lastError = safeMessage(error)) }
+                            telemetry.update {
+                                copy(
+                                    translation = "Unavailable",
+                                    lastError = safeMessage(error),
+                                    translationErrors = translationErrors + 1,
+                                )
+                            }
                             continue
                         } finally { translationNanos += System.nanoTime() - translationStart }
                     }
-                    if (translated.isBlank()) continue
+                    if (translated.isBlank()) {
+                        telemetry.update { copy(blankTranslations = blankTranslations + 1) }
+                        continue
+                    }
                     telemetry.update {
                         copy(
                             translation = "Local ONNX model · ${translator.activeBackend}",
@@ -96,13 +112,16 @@ internal class FrameProcessor(
                     val reconstructionStart = System.nanoTime()
                     val reconstructed = reconstruct(frame, area, block, global)
                     reconstructionNanos += System.nanoTime() - reconstructionStart
-                    reconstructed ?: continue
+                    if (reconstructed == null) {
+                        telemetry.update { copy(reconstructFailures = reconstructFailures + 1) }
+                        continue
+                    }
                     val (clean, imageBounds) = reconstructed
                     val layer = TranslationLayer(imageBounds, global, clean, translated)
                     visible["${global.left}:${global.top}:${global.right}:${global.bottom}:$key"] = layer
                     replacements += layer
                 }
-            } finally { crop.recycle() }
+            } finally { if (crop !== frame) crop.recycle() }
         }
         telemetry.stage("textDetection+recognition", recognitionNanos / 1_000_000)
         telemetry.stage("translation", translationNanos / 1_000_000)
@@ -112,12 +131,14 @@ internal class FrameProcessor(
                 textDetection = "On-device ML Kit",
                 recognition = "On-device ML Kit",
                 layout = "${visible.size} retained text blocks",
-                reconstruction = if (replacements.isEmpty()) "No translated masks" else "Local diffusion · ${replacements.size} regions",
+                reconstruction = if (replacements.isEmpty()) "No translated masks" else "Background reconstruction · ${replacements.size} regions",
                 rendering = "Overlay update queued",
                 regionsDetected = regionsDetected + replacements.size
             )
         }
+        if (replacements.isNotEmpty()) telemetry.onTranslationPublished()
         publish(visible.values.toList())
+        telemetry.onFrameProcessed()
         telemetry.update { copy(endToEndMs = elapsedMs(started)) }
     }
 
@@ -132,7 +153,7 @@ internal class FrameProcessor(
         if (box.isEmpty) return null
         val extracted = Bitmap.createBitmap(frame, box.left, box.top, box.width(), box.height())
         val bitmap = extracted.copy(Bitmap.Config.ARGB_8888, true)
-        extracted.recycle()
+        if (extracted !== frame) extracted.recycle()
         val rgba = ByteArray(bitmap.byteCount)
         bitmap.copyPixelsToBuffer(ByteBuffer.wrap(rgba))
         val mask = ByteArray(box.width() * box.height())
@@ -144,10 +165,35 @@ internal class FrameProcessor(
                 for (x in global.left - box.left until global.right - box.left) mask[y * box.width() + x] = 1
             }
         }
-        val ok = NativeImageOps.reconstruct(rgba, mask, bitmap.width, bitmap.height, bitmap.width * 4, 32) == 1L
-        if (ok) bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
-        else telemetry.update { copy(reconstruction = "Native reconstruction unavailable", lastError = "Could not reconstruct text background; source text left visible") }
-        if (!ok) { bitmap.recycle(); return null }
+        val ok = NativeImageOps.reconstruct(rgba, mask, bitmap.width, bitmap.height, bitmap.width * 4, 64) == 1L
+        if (ok) {
+            bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
+        } else {
+            // Dense or large masks can exceed the native diffusion limits.
+            // Fill masked pixels from an actual unmasked border sample instead
+            // of silently discarding the translated layer. This is a flat-color
+            // approximation, not content-aware reconstruction.
+            val pixels = IntArray(box.width() * box.height())
+            bitmap.getPixels(pixels, 0, box.width(), 0, 0, box.width(), box.height())
+            var red = 0L; var green = 0L; var blue = 0L; var samples = 0L
+            for (y in 0 until box.height()) for (x in 0 until box.width()) {
+                val i = y * box.width() + x
+                if (mask[i].toInt() == 0 && (x == 0 || y == 0 || x == box.width() - 1 || y == box.height() - 1)) {
+                    val color = pixels[i]
+                    red += android.graphics.Color.red(color); green += android.graphics.Color.green(color)
+                    blue += android.graphics.Color.blue(color); samples++
+                }
+            }
+            if (samples == 0L) {
+                bitmap.recycle()
+                telemetry.update { copy(lastError = "Background reconstruction failed: no unmasked border samples") }
+                return null
+            }
+            val fill = android.graphics.Color.rgb((red / samples).toInt(), (green / samples).toInt(), (blue / samples).toInt())
+            for (i in mask.indices) if (mask[i].toInt() != 0) pixels[i] = fill
+            bitmap.setPixels(pixels, 0, box.width(), 0, 0, box.width(), box.height())
+            telemetry.update { copy(reconstructionFallbacks = reconstructionFallbacks + 1) }
+        }
         return bitmap to box
     }
 

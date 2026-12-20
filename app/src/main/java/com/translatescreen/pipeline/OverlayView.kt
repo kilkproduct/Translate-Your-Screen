@@ -35,6 +35,7 @@ internal class OverlayView(context: Context, private val telemetry: PipelineTele
             canvas.drawBitmap(layer.cleanBackground, null, rect, bitmapPaint)
             drawTranslation(canvas, layer.translatedText, layer.textBounds)
         }
+        telemetry.onOverlayDrawn()
         telemetry.stage("overlayDraw", (System.nanoTime() - started).coerceAtLeast(0) / 1_000_000)
         telemetry.update { copy(rendering = if (isHardwareAccelerated) "Hardware-accelerated Android Canvas overlay" else "Software Canvas overlay") }
     }
@@ -74,7 +75,7 @@ internal class OverlayView(context: Context, private val telemetry: PipelineTele
         val save = canvas.save()
         canvas.clipRect(bounds)
         canvas.drawRoundRect(scrim, 6f * resources.displayMetrics.density, 6f * resources.displayMetrics.density, scrimPaint)
-        canvas.translate(bounds.left + bounds.width() / 2f, bounds.top + (bounds.height() - layout.height) / 2f)
+        canvas.translate(bounds.left + (bounds.width() - layout.width) / 2f, bounds.top + (bounds.height() - layout.height) / 2f)
         layout.draw(canvas)
         canvas.restoreToCount(save)
     }

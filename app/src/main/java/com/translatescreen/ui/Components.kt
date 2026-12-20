@@ -152,8 +152,6 @@ internal fun KeyValueRow(label: String, value: String, modifier: Modifier = Modi
             fontFamily = FontFamily.Monospace,
             textAlign = androidx.compose.ui.text.style.TextAlign.End,
             modifier = Modifier.weight(1.4f),
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

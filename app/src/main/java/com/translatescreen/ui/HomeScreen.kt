@@ -286,8 +286,8 @@ private fun LiveStats(diagnostics: DiagnosticsSnapshot) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             StatCell("Blocks translated", diagnostics.regionsDetected.toString())
-            StatCell("Frame time", "${diagnostics.endToEndMs} ms")
-            StatCell("Throughput", "%.1f fps".format(diagnostics.framesPerSecond))
+            StatCell("Frame time", if (diagnostics.framesProcessed > 0) "${diagnostics.endToEndMs} ms" else "—")
+            StatCell("Processing", diagnostics.processingFps?.let { "%.1f fps".format(it) } ?: "—")
         }
     }
 }
