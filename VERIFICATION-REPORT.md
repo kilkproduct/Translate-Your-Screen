@@ -216,3 +216,57 @@ Diagnostics export explicitly excludes screenshots and recognized text.
   JVM correctness/benchmark/archive tests, `ActivationUiTest`.
 - APK: CI `assembleDebug` (artifact `debug-apk` in workflow uploads).
 - Project ZIP: `Translate-Your-Screen-project.zip` (full modified tree).
+
+---
+
+## Addendum (2026-12-20): full CI gate green on `e2613f0`
+
+Both the push run (50598502420, 7m49s) and the PR run (50598505428,
+12m13s) completed with conclusion **SUCCESS** — every gate the report above
+listed as open is now verified in one run: Rust compile + all native tests
+(unit, `marian_golden` goldens, probe, benchmark), Android JVM unit tests
+(`ResumePolicyTest`, `ResumeHttpTest`, archive/policy suites), lint,
+`assembleDebug`, and the KVM instrumentation run (`ActivationUiTest`),
+with the debug APK artifact uploaded.
+
+### What the green run required (each found → fixed once)
+
+**Rust compile (ort v1.16.3 pinned at git rev `5746c1ff`; all crates.io 1.x
+is yanked):** `unk_token_id` field name; five `try_extract()?.view()`
+temporary-lifetime errors (bind the tensor first); the with-past KV loop
+restructured to two passes so `Value::from_array` never borrows a vector
+element that later moves; `walk.key_pos + 1` hoisted out of a
+`&mut walk` argument list.
+
+**Rust tests:** lattice walk now starts at `(0, starts_at)` instead of
+`(0, 0)` (underflowed `key_pos - starts_at`); `one_char_len` dispatches on
+the top nibble exactly like sentencepiece's `util.h` table
+(`0xF0>>3` never matched the old `p >> 3 == 0xF`); two test expectations
+corrected against the references (`OneCharLen(0xFF) == 4` per the table;
+darts-clone `value()` keeps all low 31 bits — the leaf flag lives on the
+parent unit); `source_pieces` drops the trailing `</s>` the reference piece
+lists exclude; the host dylib glob tightened to `libonnxruntime.so*` so it
+cannot pick `libonnxruntime_providers_shared.so` (no `OrtGetApiBase` →
+lazy-init panic → poisoned locks → every parallel ort test failed).
+
+**Kotlin:** `PackManager.app` is a `Context` — close the translator via a
+`TysApplication` cast; `startImport(uri, displayName)` arity;
+`createTempDir` is `DeprecationLevel.ERROR` in Kotlin 2.x →
+`Files.createTempDirectory`.
+
+**ResumeHttpTest (first execution ever — written blind):**
+`ConcurrentLinkedQueue.add(null)` throws NPE inside the test-server
+handler (every Range-less request logs a null header), which aborts the
+connection before any response — the client then retried into
+"Unexpected end of file from server" four times. `CopyOnWriteArrayList`
+accepts null and keeps the `firstOrNull() == null` assertions honest.
+
+**UI:** the six-file consistency pass (TysCard card language,
+sentence-case section headers, neutral graphite-teal palette with teal
+reserved for actions/active, block-24 spacing, 6dp overlay scrim) is now
+committed; `PacksScreen` had briefly shipped ahead of `TysCard`'s
+definition while the startImport fix landed and was completed by the
+follow-up commit.
+
+Working tree at the green run: clean; PR #2 checks **SUCCESS**,
+mergeable.
