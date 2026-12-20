@@ -198,7 +198,12 @@ internal class ResumeHttp(
                 setRequestProperty("User-Agent", "TranslateYourScreen/0.1")
                 if (rangeHeader != null) setRequestProperty("Range", rangeHeader)
             }
-            val code = connection.responseCode
+            val code = try {
+                connection.responseCode
+            } catch (failure: java.io.IOException) {
+                connection.disconnect()
+                throw failure
+            }
             if (code in 300..399) {
                 val location = connection.getHeaderField("Location")
                 connection.disconnect()

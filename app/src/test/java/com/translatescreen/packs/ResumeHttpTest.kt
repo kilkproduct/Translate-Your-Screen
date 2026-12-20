@@ -37,6 +37,9 @@ class ResumeHttpTest {
 
     @Before
     fun setUp() {
+        // Each test binds its own HttpServer; pooled keep-alive sockets from a
+        // stopped server surface as EOF-at-headers on the next test's requests.
+        System.setProperty("http.keepAlive", "false")
         workDir = Files.createTempDirectory("tys-resume-").toFile()
         rangeRequests.clear()
         requestCount.set(0)
