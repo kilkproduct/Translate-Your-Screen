@@ -14,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,14 +37,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-/** Tonal container that groups one settings section. */
+/** Card that groups one settings section (see TysCard for the surface). */
 @Composable
 private fun SettingsCard(padding: Int = 16, content: @Composable () -> Unit) {
-    androidx.compose.material3.Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    TysCard {
         Column(
             Modifier.fillMaxWidth().padding(
                 horizontal = if (padding == 0) 0.dp else TysSpacing.section,
@@ -93,7 +88,7 @@ internal fun SettingsScreen(
         SectionHeader("Developer")
         SettingsCard {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Default.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Developer mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -145,9 +140,9 @@ internal fun SettingsScreen(
                     Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("SentencePiece (Kotlin port)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Text("SentencePiece (Rust port)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Copyright Google Inc. and the SentencePiece authors. Licensed under the Apache License, Version 2.0. Ported to Kotlin for this app; see licenses/NOTICE.md.",
+                        "Copyright Google Inc. and the SentencePiece authors. Licensed under the Apache License, Version 2.0. Ported to Rust for this app; see licenses/NOTICE.md.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text("Hugging Face Transformers reference decoding", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)

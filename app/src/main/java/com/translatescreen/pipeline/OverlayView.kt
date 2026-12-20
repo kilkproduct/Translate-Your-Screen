@@ -59,8 +59,21 @@ internal class OverlayView(context: Context, private val telemetry: PipelineTele
             textPaint.textSize -= resources.displayMetrics.density
             layout = makeLayout(text, (bounds.width() - horizontalPad * 2).coerceAtLeast(1))
         }
+        val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        // Dark text gets a light scrim; light text gets a dark scrim, so the
+        // contrast target holds over any reconstructed background.
+        scrimPaint.color = if (luminance > .48) Color.argb(217, 245, 247, 247) else Color.argb(230, 12, 14, 14)
+        val scrimPadH = (10f * resources.displayMetrics.density)
+        val scrimPadV = (5f * resources.displayMetrics.density)
+        val scrim = RectF(
+            bounds.left + bounds.width() / 2f - layout.width / 2f - scrimPadH,
+            bounds.top + (bounds.height() - layout.height) / 2f - scrimPadV,
+            bounds.left + bounds.width() / 2f + layout.width / 2f + scrimPadH,
+            bounds.top + (bounds.height() - layout.height) / 2f + layout.height + scrimPadV,
+        )
         val save = canvas.save()
         canvas.clipRect(bounds)
+        canvas.drawRoundRect(scrim, 6f * resources.displayMetrics.density, 6f * resources.displayMetrics.density, scrimPaint)
         canvas.translate(bounds.left + bounds.width() / 2f, bounds.top + (bounds.height() - layout.height) / 2f)
         layout.draw(canvas)
         canvas.restoreToCount(save)

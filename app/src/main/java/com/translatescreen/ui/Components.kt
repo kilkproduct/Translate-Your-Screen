@@ -2,7 +2,6 @@ package com.translatescreen.ui
 
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -18,36 +16,58 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
 /**
  * Section heading with an optional trailing caption, used by every screen.
- * Rendered as an uppercase overline in the brand color so grouped content
- * reads as one system across Home, Packs, Settings and Developer.
+ * Sentence case, muted, untracked: a quiet grouping label, never a brand
+ * moment (the accent stays on actions and live states).
  */
 @Composable
 internal fun SectionHeader(title: String, caption: String? = null, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().padding(top = TysSpacing.section, bottom = 6.dp),
+        modifier.fillMaxWidth().padding(top = TysSpacing.wide, bottom = TysSpacing.compact),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            title.uppercase(Locale.ROOT),
-            style = MaterialTheme.typography.labelLarge,
-            letterSpacing = 1.2.sp,
-            color = MaterialTheme.colorScheme.primary,
+            title,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (caption != null) {
             Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/**
+ * The app's one card language: white (light) / raised neutral (dark) surface,
+ * 16dp radius, a 1dp shadow for figure-ground. Used for anything that groups
+ * content; plain text sections stay on the background.
+ */
+@Composable
+internal fun TysCard(
+    modifier: Modifier = Modifier,
+    container: androidx.compose.ui.graphics.Color? = null,
+    content: @Composable () -> Unit,
+) {
+    // Derived from the active scheme, not the system: the app supports a
+    // forced light/dark theme that can disagree with the device setting.
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    Surface(
+        color = container ?: if (dark) MaterialTheme.colorScheme.surfaceContainerHigh
+        else MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = MaterialTheme.shapes.medium,
+        shadowElevation = if (dark || container != null) 0.dp else 1.dp,
+        modifier = modifier.fillMaxWidth(),
+    ) { content() }
 }
 
 /** Small tonal chip that reports a real state (granted, missing, running). */
@@ -88,13 +108,13 @@ internal fun EmptyState(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.primaryContainer,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = MaterialTheme.shapes.extraLarge,
         ) {
             Icon(
                 icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp).size(28.dp),
             )
         }
@@ -138,10 +158,10 @@ internal fun KeyValueRow(label: String, value: String, modifier: Modifier = Modi
     }
 }
 
-/** Square tonal leading glyph for list rows. */
+/** Square tonal leading glyph for list rows; muted, never accent-colored. */
 @Composable
-internal fun RowGlyph(icon: ImageVector, tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSecondaryContainer) {
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
+internal fun RowGlyph(icon: ImageVector, tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.small) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.padding(8.dp).size(20.dp))
     }
 }

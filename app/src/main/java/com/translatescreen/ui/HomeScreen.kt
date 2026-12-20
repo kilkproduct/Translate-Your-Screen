@@ -1,7 +1,6 @@
 package com.translatescreen.ui
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
@@ -31,7 +30,6 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +50,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.translatescreen.pipeline.DiagnosticsSnapshot
-import kotlin.math.roundToInt
 
 private data class LanguagePair(val source: String, val target: String) {
     val label get() = "${languageName(source)} to ${languageName(target)}"
@@ -99,7 +96,7 @@ internal fun HomeScreen(
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = TysSpacing.screen, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(TysSpacing.section),
+        verticalArrangement = Arrangement.spacedBy(TysSpacing.block),
     ) {
         StatusHero(
             diagnostics = diagnostics,
@@ -110,19 +107,15 @@ internal fun HomeScreen(
             notificationsGranted = notificationsGranted,
         )
 
-        androidx.compose.material3.Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        TysCard {
             Column(
                 Modifier.fillMaxWidth().padding(TysSpacing.screen),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     "Language pair",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedButton(
                     onClick = { if (!active) pairSheet = true },
@@ -173,7 +166,7 @@ internal fun HomeScreen(
         if (active) {
             LiveStats(diagnostics)
         } else {
-            HorizontalDivider()
+            SectionHeader("Privacy")
             PrivacyNotes(onOpenPacks)
         }
 
@@ -205,13 +198,9 @@ private fun StatusHero(
     overlayGranted: Boolean,
     notificationsGranted: Boolean,
 ) {
-    val container = when {
-        active -> MaterialTheme.colorScheme.primaryContainer
-        packReady && overlayGranted -> MaterialTheme.colorScheme.surfaceContainerHigh
-        else -> MaterialTheme.colorScheme.surfaceContainer
-    }
-    androidx.compose.material3.Surface(color = container, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(TysSpacing.screen), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val running = active
+    TysCard(container = if (running) MaterialTheme.colorScheme.primaryContainer else null) {
+        Column(Modifier.fillMaxWidth().padding(TysSpacing.screen), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AnimatedContent(
                     targetState = active,
@@ -236,8 +225,7 @@ private fun StatusHero(
                             packReady && overlayGranted -> "Ready to translate"
                             else -> "Setup needed"
                         },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.headlineSmall,
                     )
                     Text(
                         when {
@@ -284,7 +272,7 @@ private fun ChecklistRow(label: String, done: Boolean) {
             if (done) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
             contentDescription = if (done) "Done" else "Pending",
             tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(20.dp),
         )
         Text(label, style = MaterialTheme.typography.bodyMedium, color = if (done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -292,13 +280,9 @@ private fun ChecklistRow(label: String, done: Boolean) {
 
 @Composable
 private fun LiveStats(diagnostics: DiagnosticsSnapshot) {
-    androidx.compose.material3.Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    TysCard {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = TysSpacing.section, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = TysSpacing.screen, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             StatCell("Blocks translated", diagnostics.regionsDetected.toString())
@@ -311,14 +295,14 @@ private fun LiveStats(diagnostics: DiagnosticsSnapshot) {
 @Composable
 private fun StatCell(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun PrivacyNotes(onOpenPacks: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(TysSpacing.section)) {
         NoteCard(
             title = "Private by design",
             body = "Screen frames and recognized text stay on this device. Network access is used only when you explicitly discover or download a language pack.",
@@ -333,26 +317,20 @@ private fun PrivacyNotes(onOpenPacks: () -> Unit) {
     }
 }
 
-/** Small tonal card used for Home's explanatory notes. */
+/** Borderless explanatory block for Home's privacy notes. */
 @Composable
 private fun NoteCard(title: String, body: String, action: (@Composable () -> Unit)? = null) {
-    androidx.compose.material3.Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth(),
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = TysSpacing.screen, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                body,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (action != null) action()
-        }
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+        Text(
+            body,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (action != null) action()
     }
 }
 

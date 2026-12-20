@@ -23,6 +23,8 @@ internal object TysSpacing {
     val section = 16.dp
     val screen = 20.dp
     val wide = 24.dp
+    /** Vertical rhythm between major screen sections. */
+    val block = 24.dp
 }
 
 /**
@@ -38,9 +40,9 @@ private val TysShapes = Shapes(
 )
 
 /**
- * Type scale tuned for a utility app: confident semi-bold headings with tight
- * tracking, airy body leading for Chinese/English mixed text, and a wide
- * display step reserved for the language-pair hero on Home.
+ * Type scale tuned for a utility app: semi-bold headings with tight tracking,
+ * regular/medium supporting text so sections read quietly, and airy body
+ * leading for Chinese/English mixed text.
  */
 private val TysTypography = Typography(
     displayMedium = TextStyle(fontSize = 52.sp, lineHeight = 56.sp, fontWeight = FontWeight.Light, letterSpacing = (-1).sp),
@@ -55,14 +57,14 @@ private val TysTypography = Typography(
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 22.sp),
     bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 19.sp),
     labelLarge = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-    labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.4.sp),
+    labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal),
 )
 
 /**
- * "Screen glow" palette: deep teal as the brand color with aqua containers,
- * a warm amber tertiary for attention states, and teal-tinted neutrals so the
- * surface never reads as generic gray.
+ * "Screen glow" palette: deep teal as the brand color (actions, live state,
+ * selection only), a warm amber tertiary for attention states, and neutral
+ * graphite surfaces so cards read as figure-ground instead of a color wash.
  */
 private val LightColors = lightColorScheme(
     primary = Color(0xFF00696D), onPrimary = Color.White,
@@ -73,13 +75,13 @@ private val LightColors = lightColorScheme(
     tertiaryContainer = Color(0xFFFFDF9A), onTertiaryContainer = Color(0xFF2B1900),
     error = Color(0xFFBA1A1A), onError = Color.White,
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFF4FBFA), onBackground = Color(0xFF191C1C),
-    surface = Color(0xFFF4FBFA), onSurface = Color(0xFF191C1C),
-    surfaceVariant = Color(0xFFDAE5E4), onSurfaceVariant = Color(0xFF3F4948),
-    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFEEF8F7),
-    surfaceContainer = Color(0xFFE6F2F1), surfaceContainerHigh = Color(0xFFDFECEB),
-    surfaceContainerHighest = Color(0xFFD9E6E5),
-    outline = Color(0xFF6F7978), outlineVariant = Color(0xFFC8D2D1),
+    background = Color(0xFFF5F7F7), onBackground = Color(0xFF171A1A),
+    surface = Color(0xFFF5F7F7), onSurface = Color(0xFF171A1A),
+    surfaceVariant = Color(0xFFE3E8E8), onSurfaceVariant = Color(0xFF414A49),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF7F9F9),
+    surfaceContainer = Color(0xFFF1F4F4), surfaceContainerHigh = Color(0xFFEAEDED),
+    surfaceContainerHighest = Color(0xFFE4E8E8),
+    outline = Color(0xFF6C7574), outlineVariant = Color(0xFFCFD6D6),
     inverseSurface = Color(0xFF2E3131), inverseOnSurface = Color(0xFFEFF1F0),
     inversePrimary = Color(0xFF80D4D6),
 )
@@ -92,12 +94,12 @@ private val DarkColors = darkColorScheme(
     tertiaryContainer = Color(0xFF644100), onTertiaryContainer = Color(0xFFFFDF9A),
     error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF0F1515), onBackground = Color(0xFFE0EAE9),
-    surface = Color(0xFF0F1515), onSurface = Color(0xFFE0EAE9),
+    background = Color(0xFF0E1212), onBackground = Color(0xFFE2E8E7),
+    surface = Color(0xFF0E1212), onSurface = Color(0xFFE2E8E7),
     surfaceVariant = Color(0xFF3F4948), onSurfaceVariant = Color(0xFFBEC9C8),
-    surfaceContainerLowest = Color(0xFF0A1010), surfaceContainerLow = Color(0xFF121919),
-    surfaceContainer = Color(0xFF161E1E), surfaceContainerHigh = Color(0xFF1E2626),
-    surfaceContainerHighest = Color(0xFF262E2E),
+    surfaceContainerLowest = Color(0xFF0B0F0F), surfaceContainerLow = Color(0xFF141919),
+    surfaceContainer = Color(0xFF181E1E), surfaceContainerHigh = Color(0xFF1F2626),
+    surfaceContainerHighest = Color(0xFF272E2E),
     outline = Color(0xFF899392), outlineVariant = Color(0xFF3F4948),
     inverseSurface = Color(0xFFE0EAE9), inverseOnSurface = Color(0xFF2E3131),
     inversePrimary = Color(0xFF00696D),
