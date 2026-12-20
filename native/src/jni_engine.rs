@@ -69,11 +69,13 @@ pub extern "system" fn Java_com_translatescreen_pipeline_NativeEngine_engineCrea
     dylib_path: JString<'local>,
     num_threads: jint,
 ) -> jlong {
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let pack_dir = read_str(&mut env, pack_dir)?;
-        let dylib = read_str(&mut env, dylib_path)?;
-        create_impl(&pack_dir, &dylib, num_threads)
-    }));
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+        || -> Result<EngineHandle, String> {
+            let pack_dir = read_str(&mut env, pack_dir)?;
+            let dylib = read_str(&mut env, dylib_path)?;
+            create_impl(&pack_dir, &dylib, num_threads)
+        },
+    ));
     match outcome {
         Ok(Ok(handle)) => Box::into_raw(Box::new(handle)) as jlong,
         Ok(Err(message)) => {
@@ -94,7 +96,8 @@ pub extern "system" fn Java_com_translatescreen_pipeline_NativeEngine_engineTran
     handle: jlong,
     text: JString<'local>,
 ) -> jstring {
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+        || -> Result<String, String> {
         if handle == 0 {
             return Err("engine handle is closed".to_string());
         }
@@ -168,12 +171,14 @@ pub extern "system" fn Java_com_translatescreen_pipeline_NativeEngine_probeMaria
     pack_dir: JString<'local>,
     dylib_path: JString<'local>,
 ) -> jstring {
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let pack_dir = read_str(&mut env, pack_dir)?;
-        let dylib = read_str(&mut env, dylib_path)?;
-        set_dylib_path(&dylib)?;
-        probe_marian(Path::new(&pack_dir))
-    }));
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+        || -> Result<String, String> {
+            let pack_dir = read_str(&mut env, pack_dir)?;
+            let dylib = read_str(&mut env, dylib_path)?;
+            set_dylib_path(&dylib)?;
+            probe_marian(Path::new(&pack_dir))
+        },
+    ));
     match outcome {
         Ok(Ok(json)) => match env.new_string(json) {
             Ok(value) => value.into_raw(),
@@ -200,22 +205,24 @@ pub extern "system" fn Java_com_translatescreen_pipeline_NativeEngine_probeLegac
     attention_mask_name: JString<'local>,
     output_logits_name: JString<'local>,
 ) -> jstring {
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let pack_dir = read_str(&mut env, pack_dir)?;
-        let dylib = read_str(&mut env, dylib_path)?;
-        let input_ids = read_str(&mut env, input_ids_name)?;
-        let attention = read_str(&mut env, attention_mask_name)?;
-        let logits = read_str(&mut env, output_logits_name)?;
-        set_dylib_path(&dylib)?;
-        // Full load validates vocab + graph contract against the pack's
-        // declared names (LegacyEngine::new enforces the exact input set).
-        let engine = LegacyEngine::new(Path::new(&pack_dir))?;
-        let declared = engine.declared_names();
-        if declared != (input_ids.as_str(), attention.as_str(), logits.as_str()) {
-            return Err("ONNX graph names do not match the pack contract".into());
-        }
-        Ok(LEGACY_BACKEND.to_string())
-    }));
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+        || -> Result<String, String> {
+            let pack_dir = read_str(&mut env, pack_dir)?;
+            let dylib = read_str(&mut env, dylib_path)?;
+            let input_ids = read_str(&mut env, input_ids_name)?;
+            let attention = read_str(&mut env, attention_mask_name)?;
+            let logits = read_str(&mut env, output_logits_name)?;
+            set_dylib_path(&dylib)?;
+            // Full load validates vocab + graph contract against the pack's
+            // declared names (LegacyEngine::new enforces the exact input set).
+            let engine = LegacyEngine::new(Path::new(&pack_dir))?;
+            let declared = engine.declared_names();
+            if declared != (input_ids.as_str(), attention.as_str(), logits.as_str()) {
+                return Err("ONNX graph names do not match the pack contract".to_string());
+            }
+            Ok(LEGACY_BACKEND.to_string())
+        },
+    ));
     match outcome {
         Ok(Ok(backend)) => match env.new_string(backend) {
             Ok(value) => value.into_raw(),

@@ -417,10 +417,14 @@ impl MarianEngine {
                 let mut kv_cows: Vec<CowArray<f32, IxDyn>> = Vec::new();
                 let mut values: Vec<Value> = Vec::new();
                 for input in &self.decoder_with_past.inputs {
+                    // Every branch yields a `Value` (errors propagate as
+                    // String via `?`), so the arms share one type.
                     let value = if input.name == "encoder_attention_mask" {
                         Value::from_array(self.decoder_with_past.allocator(), &mask_cow)
+                            .map_err(|e| format!("with-past mask: {e}"))?
                     } else if input.name == "input_ids" {
                         Value::from_array(self.decoder_with_past.allocator(), &ids_cow)
+                            .map_err(|e| format!("with-past ids: {e}"))?
                     } else if input.name.starts_with("past_key_values.") {
                         let slot = enc_past
                             .iter()
@@ -439,8 +443,7 @@ impl MarianEngine {
                         v
                     } else {
                         return Err(format!("unexpected with-past input {}", input.name));
-                    }
-                    .map_err(|e| format!("with-past input: {e}"))?;
+                    };
                     values.push(value);
                 }
                 let outputs = self
