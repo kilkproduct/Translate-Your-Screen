@@ -730,7 +730,9 @@ fn read_logits(value: &Value) -> Result<Vec<Vec<f32>>, String> {
     let v = dims[2];
     let mut rows = Vec::with_capacity(n);
     for row in 0..n {
-        rows.push((0..v).map(|i| view[(row, 0, i)]).collect());
+        // Array form: tuples only implement NdIndex for fixed dimensions,
+        // while IxDyn accepts `[Ix; N]` (ndarray ndindex.rs).
+        rows.push((0..v).map(|i| view[[row, 0, i]]).collect());
     }
     Ok(rows)
 }
