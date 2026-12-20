@@ -102,7 +102,7 @@ class ResumeHttpTest {
         val progress = fetchInto(target)
         assertArrayEquals(payload, target.readBytes())
         assertEquals(1, requestCount.get())
-        assertEquals(null, rangeRequests.peek())
+        assertEquals(null, rangeRequests.firstOrNull())
         assertEquals(payload.size.toLong(), progress.last())
         // Break caught: a truncated file that still reports success would
         // later fail the SHA-256 check with no bytes left to resume.
@@ -156,7 +156,7 @@ class ResumeHttpTest {
         // Break caught: the client must have asked (so a Range-capable server
         // can resume) and must have restarted within the same attempt when
         // the answer was a full 200 instead of a 206 slice.
-        assertEquals("bytes=50000-", rangeRequests.peek())
+        assertEquals("bytes=50000-", rangeRequests.firstOrNull())
         assertEquals(1, requestCount.get())
     }
 
@@ -213,7 +213,7 @@ class ResumeHttpTest {
         // Break caught: resuming from an offset beyond the resource would
         // either416-loop or produce a file nobody can verify.
         assertArrayEquals(payload, target.readBytes())
-        assertEquals(null, rangeRequests.peek()) // truncated to a fresh request
+        assertEquals(null, rangeRequests.firstOrNull()) // truncated to a fresh request
         assertEquals(1, requestCount.get())
     }
 }
