@@ -22,6 +22,7 @@ class PipelineTelemetry {
     private var lastPssSampleAtMs = Long.MIN_VALUE
     private var lastPssBytes = 0L
 
+    private val history = DiagnosticHistory()
     private val captureRate = FpsRate()
     private val processRate = FpsRate()
     private val ocrRate = FpsRate()
@@ -49,6 +50,23 @@ class PipelineTelemetry {
         )
     }
 
+    @Synchronized internal fun beginStep(step: DiagnosticStep) { history.begin(step, now()) }
+    @Synchronized internal fun endStep(success: Boolean = true, error: Throwable? = null) {
+        val category = when (error) {
+            is MissingLanguagePackException -> DiagnosticFailure.MISSING_PACK
+            is kotlinx.coroutines.CancellationException -> DiagnosticFailure.CANCELLED
+            is IllegalArgumentException -> DiagnosticFailure.INVALID_INPUT
+            is IllegalStateException -> DiagnosticFailure.INVALID_STATE
+            is LinkageError -> DiagnosticFailure.NATIVE_LINK
+            null -> null
+            else -> DiagnosticFailure.OTHER
+        }
+        history.finish(if (success) DiagnosticOutcome.COMPLETED else DiagnosticOutcome.FAILED, now(), category)
+    }
+    @Synchronized internal fun historySnapshot(): DiagnosticHistorySnapshot = DiagnosticHistorySnapshot(
+        history.currentStep(), history.currentElapsedMs(now()), history.snapshot()
+    )
+
     fun sampleMemory() { update { this } }
 
     /** Forces a rate refresh with no other state change (periodic tick while a session runs). */
@@ -63,6 +81,7 @@ class PipelineTelemetry {
     /** Called when capture starts: counters and rates restart with the session. */
     @Synchronized fun sessionStarted() {
         captureRate.reset(); processRate.reset(); ocrRate.reset(); translationRate.reset(); overlayRate.reset()
+        history.reset(now())
         update {
             copy(
                 sessionActive = true,
@@ -80,6 +99,8 @@ class PipelineTelemetry {
                 reconstructionFallbacks = 0,
                 truncatedDecodes = 0,
                 lastDecodeSteps = 0,
+                lastSourceTokens = 0,
+                lastOutputTokens = 0,
                 endToEndMs = 0,
                 stageMs = emptyMap(),
             )
@@ -88,6 +109,7 @@ class PipelineTelemetry {
 
     /** Called when capture stops: rates go back to unavailable. */
     @Synchronized fun sessionStopped() {
+        history.finish(DiagnosticOutcome.FAILED, now())
         captureRate.reset(); processRate.reset(); ocrRate.reset(); translationRate.reset(); overlayRate.reset()
         update { copy(sessionActive = false) }
     }
@@ -149,6 +171,8 @@ data class DiagnosticsSnapshot(
     val reconstructionFallbacks: Long = 0,
     val truncatedDecodes: Long = 0,
     val lastDecodeSteps: Long = 0,
+    val lastSourceTokens: Long = 0,
+    val lastOutputTokens: Long = 0,
     val currentRamBytes: Long = 0,
     val peakRamBytes: Long = 0,
     val endToEndMs: Long = 0,
@@ -159,4 +183,10 @@ data class DiagnosticsSnapshot(
     val ocrFps: Double? = null,
     val translationUpdateFps: Double? = null,
     val overlayFps: Double? = null,
+)
+
+internal data class DiagnosticHistorySnapshot(
+    val currentStep: DiagnosticStep?,
+    val currentElapsedMs: Long?,
+    val events: List<DiagnosticEvent>,
 )

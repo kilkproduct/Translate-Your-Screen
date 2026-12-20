@@ -43,6 +43,7 @@ internal class FrameProcessor(
         val width = frame.width; val height = frame.height
         val current = ByteArray(frame.byteCount)
         frame.copyPixelsToBuffer(ByteBuffer.wrap(current))
+        telemetry.beginStep(DiagnosticStep.CHANGE_DETECTION)
         val dirtyStart = System.nanoTime()
         val old = previousFrame
         val dirty = if (old == null || previousWidth != width || previousHeight != height) {
@@ -51,6 +52,7 @@ internal class FrameProcessor(
             detectChangedRegions(current, old, width, height)
         }
         previousFrame = current; previousWidth = width; previousHeight = height
+        telemetry.endStep()
         telemetry.stage("changeDetection", elapsedMs(dirtyStart))
         telemetry.update { copy(changeDetection = "Active; ${dirty.size} changed regions") }
         if (dirty.isEmpty()) { telemetry.onFrameProcessed(); telemetry.update { copy(endToEndMs = elapsedMs(started)) }; return }
@@ -66,8 +68,10 @@ internal class FrameProcessor(
             stale.forEach { visible.remove(it) }
             val crop = Bitmap.createBitmap(frame, area.left, area.top, area.width(), area.height())
             try {
+                telemetry.beginStep(DiagnosticStep.OCR)
                 val recognitionStart = System.nanoTime()
                 val result = recognizer.process(InputImage.fromBitmap(crop, 0)).await()
+                telemetry.endStep()
                 recognitionNanos += System.nanoTime() - recognitionStart
                 telemetry.onOcrCompleted()
                 telemetry.stage("textDetection+recognition", recognitionNanos / 1_000_000)
@@ -87,11 +91,13 @@ internal class FrameProcessor(
                     val key = "$source\u0000$target\u0000${block.text.trim()}"
                     val cachedTranslation = translationCache[key]
                     val translated = if (cachedTranslation != null) cachedTranslation else {
+                        telemetry.beginStep(DiagnosticStep.TRANSLATION)
                         val translationStart = System.nanoTime()
                         telemetry.update { copy(translation = "Running local inference") }
-                        try { translator.translate(source, target, block.text.trim()) { coroutineContext.ensureActive() }.also { translationCache[key] = it } }
-                        catch (error: kotlinx.coroutines.CancellationException) { throw error }
+                        try { translator.translate(source, target, block.text.trim()) { coroutineContext.ensureActive() }.also { translationCache[key] = it; telemetry.endStep() } }
+                        catch (error: kotlinx.coroutines.CancellationException) { telemetry.endStep(false, error); throw error }
                         catch (error: Exception) {
+                            telemetry.endStep(false, error)
                             telemetry.update {
                                 copy(
                                     translation = "Unavailable",
@@ -113,8 +119,10 @@ internal class FrameProcessor(
                             lastError = translator.initializationIssue ?: lastError
                         )
                     }
+                    telemetry.beginStep(DiagnosticStep.RECONSTRUCTION)
                     val reconstructionStart = System.nanoTime()
                     val reconstructed = reconstruct(frame, area, block, global)
+                    telemetry.endStep(reconstructed != null)
                     reconstructionNanos += System.nanoTime() - reconstructionStart
                     if (reconstructed == null) {
                         telemetry.update { copy(reconstructFailures = reconstructFailures + 1) }
@@ -128,8 +136,10 @@ internal class FrameProcessor(
                     // block in a frame can leave the screen blank for minutes on
                     // slower CPUs even though earlier translations succeeded.
                     telemetry.update { copy(regionsDetected = regionsDetected + 1, rendering = "Overlay update queued") }
+                    telemetry.beginStep(DiagnosticStep.PUBLISH)
                     telemetry.onTranslationPublished()
                     publish(visible.values.toList())
+                    telemetry.endStep()
                 }
             } finally { if (crop !== frame) crop.recycle() }
         }

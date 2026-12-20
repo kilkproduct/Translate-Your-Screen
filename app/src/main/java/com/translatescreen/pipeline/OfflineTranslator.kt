@@ -75,17 +75,22 @@ class OfflineTranslator(
         val loaded = if (cached?.fingerprint == fingerprint && cached.marian) {
             cached
         } else {
+            telemetry.beginStep(DiagnosticStep.MODEL_LOAD)
             closeAll()
-            loadMarian(id, directory, metadata).also { handles[id] = it }
+            loadMarian(id, directory, metadata).also { handles[id] = it; telemetry.endStep() }
         }
         ensureActive()
+        telemetry.beginStep(DiagnosticStep.INFERENCE)
         val result = JSONObject(NativeEngine.engineTranslate(loaded.handle, text))
+        telemetry.endStep()
         telemetry.stage("mtEncode", result.optLong("encodeMs", 0))
         telemetry.stage("mtBeam", result.optLong("beamMs", 0))
         val steps = result.optLong("steps", 0)
         telemetry.update {
             copy(
                 lastDecodeSteps = steps,
+                lastSourceTokens = result.optLong("sourceTokens", 0),
+                lastOutputTokens = result.optLong("outputTokens", 0),
             )
         }
         return result.getString("text")
@@ -104,11 +109,14 @@ class OfflineTranslator(
         val loaded = if (cached?.fingerprint == fingerprint && !cached.marian) {
             cached
         } else {
+            telemetry.beginStep(DiagnosticStep.MODEL_LOAD)
             closeAll()
-            loadLegacy(id, metadata).also { handles[id] = it }
+            loadLegacy(id, metadata).also { handles[id] = it; telemetry.endStep() }
         }
         ensureActive()
+        telemetry.beginStep(DiagnosticStep.INFERENCE)
         val result = JSONObject(NativeEngine.engineTranslate(loaded.handle, text))
+        telemetry.endStep()
         return result.getString("text")
     }
 

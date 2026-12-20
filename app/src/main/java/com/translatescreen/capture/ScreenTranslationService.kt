@@ -35,6 +35,7 @@ import android.widget.Button
 import android.graphics.Color
 import androidx.core.app.NotificationCompat
 import com.translatescreen.TysApplication
+import com.translatescreen.pipeline.DiagnosticStep
 import com.translatescreen.pipeline.FrameProcessor
 import com.translatescreen.pipeline.OverlayView
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -197,8 +198,10 @@ class ScreenTranslationService : Service() {
             if (wasBusy) telemetry.update { copy(framesDropped = framesDropped + 1) }
             image.close(); return
         }
+        telemetry.beginStep(DiagnosticStep.FRAME_CONVERSION)
         val conversionStarted = System.nanoTime()
-        val bitmap = try { imageToBitmap(image) } catch (error: Exception) {
+        val bitmap = try { imageToBitmap(image).also { telemetry.endStep() } } catch (error: Exception) {
+            telemetry.endStep(false, error)
             telemetry.update { copy(lastError = "Frame conversion failed: ${(error.message ?: "unknown").take(100)}") }
             null
         } finally { image.close() }
@@ -207,9 +210,11 @@ class ScreenTranslationService : Service() {
         val activeProcessor = processor
         if (activeProcessor == null) { bitmap.recycle(); completeFrame(completion); return }
         frameJob = scope.launch {
-            try { activeProcessor.process(bitmap) }
-            catch (error: CancellationException) { throw error }
-            catch (error: Exception) { (application as TysApplication).telemetry.update { copy(lastError = (error.message ?: error.javaClass.simpleName).take(180)) } }
+            telemetry.beginStep(DiagnosticStep.FRAME)
+            try { activeProcessor.process(bitmap); telemetry.endStep() }
+            catch (error: CancellationException) { telemetry.endStep(false, error); throw error }
+            catch (error: Exception) { telemetry.endStep(false, error); (application as TysApplication).telemetry.update { copy(lastError = (error.message ?: error.javaClass.simpleName).take(180)) } }
+            catch (error: LinkageError) { telemetry.endStep(false, error); telemetry.update { copy(lastError = "Native library is unavailable") } }
             finally { if (!bitmap.isRecycled) bitmap.recycle(); completeFrame(completion) }
         }.also { job -> job.invokeOnCompletion { if (!bitmap.isRecycled) bitmap.recycle(); completeFrame(completion) } }
     }

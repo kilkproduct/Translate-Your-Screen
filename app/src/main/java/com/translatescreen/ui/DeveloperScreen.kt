@@ -46,6 +46,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
+import android.os.Build
+import android.provider.Settings
+import com.translatescreen.BuildConfig
 import java.util.Locale
 
 /**
@@ -74,7 +78,7 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
         if (uri != null) runCatching {
             context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(payload.value) }
                 ?: error("Could not open export destination")
-            exportResult = "Diagnostics saved. Screenshots and recognized text are not included."
+            exportResult = "Diagnostics saved. Screenshots, recognized text and error messages are not included."
         }.onFailure { exportResult = "Export failed: ${it.message ?: "storage error"}" }
     }
 
@@ -101,6 +105,13 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
         KeyValueRow("Inference backend", snapshot.activeBackend)
         KeyValueRow("Accelerators", snapshot.acceleratorAvailability)
         KeyValueRow("Per-operator placement", "Not exposed by this implementation")
+
+        val liveHistory = app.telemetry.historySnapshot()
+        SectionHeader("Current work")
+        DiagnosticRow("In progress", liveHistory.currentStep?.name?.replace('_', ' ') ?: "None")
+        DiagnosticRow("Time in current step", liveHistory.currentElapsedMs?.let { formatLatency(it) } ?: "Unavailable")
+        DiagnosticRow("Recent events retained", liveHistory.events.size.toString())
+        Text("The export includes device model, Android version and a bounded stage history. It excludes screenshots, recognized text and error messages.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         SectionHeader("Pipeline stages")
         DiagnosticRow("Screen capture", snapshot.capture)
@@ -134,6 +145,7 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
         DiagnosticRow("Translation errors", snapshot.translationErrors.toString())
         DiagnosticRow("Reconstruction failures", snapshot.reconstructFailures.toString())
         DiagnosticRow("Flat-color background fallbacks", snapshot.reconstructionFallbacks.toString())
+        DiagnosticRow("Last source / output tokens", if (snapshot.lastSourceTokens > 0) "${snapshot.lastSourceTokens} / ${snapshot.lastOutputTokens}" else "Unavailable")
         DiagnosticRow("Last decode steps", if (snapshot.lastDecodeSteps > 0) snapshot.lastDecodeSteps.toString() else "Unavailable")
         DiagnosticRow("Translated blocks", snapshot.regionsDetected.toString())
         DiagnosticRow("Current / peak process PSS", "${formatBytes(snapshot.currentRamBytes)} / ${formatBytes(snapshot.peakRamBytes)}")
@@ -197,19 +209,64 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
 
         HorizontalDivider(Modifier.padding(top = 8.dp))
         OutlinedButton(onClick = {
+            // Capture a consistent recent snapshot at the moment the user chooses export.
+            // Never serialize runtime error messages, model names, paths, OCR or translated text.
+            val current = app.telemetry.snapshots.value
+            val history = app.telemetry.historySnapshot()
+            val rates = JSONObject().apply {
+                put("windowMs", 1000)
+                put("capturePerSecond", current.captureFps ?: JSONObject.NULL)
+                put("processedPerSecond", current.processingFps ?: JSONObject.NULL)
+                put("ocrPerSecond", current.ocrFps ?: JSONObject.NULL)
+                put("translationUpdatesPerSecond", current.translationUpdateFps ?: JSONObject.NULL)
+                put("overlayDrawsPerSecond", current.overlayFps ?: JSONObject.NULL)
+            }
+            val events = JSONArray().apply {
+                history.events.forEach { event -> put(JSONObject().apply {
+                    put("sessionElapsedMs", event.atMs)
+                    put("step", event.step.name)
+                    put("outcome", event.outcome.name)
+                    put("elapsedMs", event.elapsedMs ?: JSONObject.NULL)
+                    put("failureCategory", event.failure?.name ?: JSONObject.NULL)
+                }) }
+            }
             payload.value = JSONObject().apply {
-                put("format", "tys-diagnostics-v1")
-                put("capturedAt", System.currentTimeMillis())
-                put("capture", snapshot.capture); put("changeDetection", snapshot.changeDetection)
-                put("textDetection", snapshot.textDetection); put("recognition", snapshot.recognition)
-                put("translation", snapshot.translation); put("reconstruction", snapshot.reconstruction); put("rendering", snapshot.rendering)
-                put("activeBackend", snapshot.activeBackend); put("framesCaptured", snapshot.framesCaptured)
-                put("framesProcessed", snapshot.framesProcessed); put("framesDropped", snapshot.framesDropped)
-                put("regionsDetected", snapshot.regionsDetected)
-                put("currentPssBytes", snapshot.currentRamBytes); put("peakPssBytes", snapshot.peakRamBytes)
-                put("endToEndMs", snapshot.endToEndMs)
-                put("stageLatencyMs", JSONObject(snapshot.stageMs))
-                put("containsScreenshots", false); put("containsRecognizedText", false)
+                put("format", "tys-diagnostics-v2")
+                put("appVersion", BuildConfig.VERSION_NAME)
+                put("androidApi", Build.VERSION.SDK_INT)
+                put("deviceModel", Build.MODEL)
+                put("supportedAbis", JSONArray(Build.SUPPORTED_ABIS.toList()))
+                put("overlayPermissionGranted", Settings.canDrawOverlays(context))
+                put("installedPackCount", installedPacks.size)
+                put("modelInitialized", current.stageMs.containsKey("modelInitialization"))
+                put("backend", if (current.activeBackend.contains("ONNX Runtime CPU")) "ONNX Runtime CPU" else JSONObject.NULL)
+                put("sessionActive", current.sessionActive)
+                put("errorPresent", current.lastError != null)
+                put("currentStep", history.currentStep?.name ?: JSONObject.NULL)
+                put("currentStepElapsedMs", history.currentElapsedMs ?: JSONObject.NULL)
+                put("recentEvents", events)
+                put("rates", rates)
+                put("counters", JSONObject().apply {
+                    put("framesCaptured", current.framesCaptured)
+                    put("framesProcessed", current.framesProcessed)
+                    put("framesDropped", current.framesDropped)
+                    put("translatedBlocks", current.regionsDetected)
+                    put("emptyOcrResults", current.ocrEmptyResults)
+                    put("blankTranslations", current.blankTranslations)
+                    put("translationErrors", current.translationErrors)
+                    put("reconstructionFailures", current.reconstructFailures)
+                    put("reconstructionFallbacks", current.reconstructionFallbacks)
+                    put("lastDecodeSteps", current.lastDecodeSteps)
+                    put("lastSourceTokens", current.lastSourceTokens)
+                    put("lastOutputTokens", current.lastOutputTokens)
+                })
+                put("currentPssBytes", current.currentRamBytes)
+                put("peakPssBytes", current.peakRamBytes)
+                put("lastPipelineMs", if (current.framesProcessed > 0) current.endToEndMs else JSONObject.NULL)
+                put("lastStageLatencyMs", JSONObject(current.stageMs))
+                put("containsScreenshots", false)
+                put("containsRecognizedText", false)
+                put("containsErrorMessages", false)
             }.toString(2)
             exportResult = null
             documentLauncher.launch("translate-your-screen-diagnostics.json")
