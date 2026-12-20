@@ -267,9 +267,13 @@ mod tests {
 
     #[test]
     fn darts_bit_helpers_follow_serialized_unit_layout() {
-        let leaf_unit: i32 = (1 << 8) | 7; // leaf flag + value 7
+        let leaf_unit: i32 = (1 << 8) | 7; // parent unit with the leaf flag
         assert!(has_leaf(leaf_unit));
-        assert_eq!(leaf_value(leaf_unit), 7);
+        // darts-clone value(): `unit & ((1 << 31) - 1)` — the flag lives on
+        // the parent; value units are read from the derived position and are
+        // kept verbatim (only the sign bit is cleared).
+        assert_eq!(leaf_value(leaf_unit), leaf_unit);
+        assert_eq!(leaf_value(-2), 0x7FFF_FFFE);
         // Label keeps bits 0..7 and bit 31, masks bit 8 (the leaf flag).
         let labelled: i32 = 0x8000_0000u32 as i32 | b'a' as i32;
         assert_eq!(label(labelled), labelled);

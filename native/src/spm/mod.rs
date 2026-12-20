@@ -309,7 +309,7 @@ mod tests {
         assert_eq!(normalizer::one_char_len(0xC3), 2);
         assert_eq!(normalizer::one_char_len(0xE4), 3);
         assert_eq!(normalizer::one_char_len(0xF0), 4);
-        assert_eq!(normalizer::one_char_len(0xFF), 1);
+        assert_eq!(normalizer::one_char_len(0xFF), 4); // table[15] = 4
     }
 
     #[test]

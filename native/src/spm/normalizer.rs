@@ -187,16 +187,12 @@ impl SentencePieceNormalizer {
 
 /// First UTF-8 sequence length of the byte at `p` (`string_util::OneCharLen`).
 pub fn one_char_len(p: u8) -> usize {
-    if p < 0x80 {
-        1
-    } else if p >> 5 == 0x6 {
-        2
-    } else if p >> 4 == 0xE {
-        3
-    } else if p >> 3 == 0xF {
-        4
-    } else {
-        1
+    // sentencepiece util.h: "\1\1\1\1\1\1\1\1\1\1\1\1\2\2\3\4"[b >> 4]
+    match p >> 4 {
+        0xC | 0xD => 2,
+        0xE => 3,
+        0xF => 4,
+        _ => 1,
     }
 }
 

@@ -1,5 +1,7 @@
 package com.translatescreen.packs
 
+import com.translatescreen.TysApplication
+
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -246,7 +248,7 @@ class PackManager(context: Context) {
      */
     suspend fun importArchive(uri: Uri, displayName: String?): String = installMutex.withLock {
         withContext(Dispatchers.IO) {
-        app.closeTranslatorIfInitialized()
+        (app as? TysApplication)?.closeTranslatorIfInitialized()
         val archive = File(root, ".import.zip.part")
         val stage = File(root, ".import.stage")
         var destination: File? = null
