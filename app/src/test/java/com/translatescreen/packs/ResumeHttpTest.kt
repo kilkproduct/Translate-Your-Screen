@@ -13,7 +13,7 @@ import org.junit.Test
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
-import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -28,7 +28,7 @@ class ResumeHttpTest {
 
     private lateinit var server: HttpServer
     private lateinit var workDir: File
-    private val rangeRequests = ConcurrentLinkedQueue<String?>()
+    private val rangeRequests = CopyOnWriteArrayList<String?>()
     private val requestCount = AtomicInteger(0)
     private val payload = ByteArray(262_143) { index -> (index * 31 + 7).toByte() }
 
@@ -37,9 +37,6 @@ class ResumeHttpTest {
 
     @Before
     fun setUp() {
-        // Each test binds its own HttpServer; pooled keep-alive sockets from a
-        // stopped server surface as EOF-at-headers on the next test's requests.
-        System.setProperty("http.keepAlive", "false")
         workDir = Files.createTempDirectory("tys-resume-").toFile()
         rangeRequests.clear()
         requestCount.set(0)
