@@ -12,8 +12,11 @@ jni = "=0.21.1"
 # Translation engine: ONNX Runtime bindings with runtime dynamic loading, so
 # the crate links against the libonnxruntime.so the app already ships inside
 # the onnxruntime-android AAR (no bundled copy, no build-time download).
-# v1.16.3 requests C API version 15, which the shipped ORT 1.20 satisfies.
-ort = { version = "=1.16.3", default-features = false, features = ["load-dynamic"] }
+# The 1.16 line requests C API version 15, which the shipped ORT 1.20
+# satisfies. Pinned as a caret range (not `=1.16.3`): 1.16.3 was yanked
+# from crates.io and fresh resolutions skip yanked versions, so cargo
+# resolves the highest remaining 1.16.x automatically.
+ort = { version = "1.16", default-features = false, features = ["load-dynamic"] }
 ndarray = "0.15"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
