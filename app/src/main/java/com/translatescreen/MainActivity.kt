@@ -77,6 +77,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as TysApplication).activityVisible = true
+    }
+
+    override fun onStop() {
+        (application as TysApplication).activityVisible = false
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         if (waitingForOverlay) {

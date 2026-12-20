@@ -22,7 +22,7 @@ internal class FrameProcessor(
     private val target: String,
     private val translator: OfflineTranslator,
     private val telemetry: PipelineTelemetry,
-    private val publish: (List<TranslationLayer>) -> Unit
+    private val publish: (List<TranslationLayer>, Long) -> Unit
 ) : Closeable {
     private val latin = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private val chinese = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
@@ -35,7 +35,7 @@ internal class FrameProcessor(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 256
     }
 
-    suspend fun process(frame: Bitmap) {
+    suspend fun process(frame: Bitmap, generation: Long) {
         val coroutineContext = currentCoroutineContext()
         coroutineContext.ensureActive()
         val started = System.nanoTime()
@@ -88,6 +88,9 @@ internal class FrameProcessor(
                         telemetry.update { copy(ocrEmptyResults = ocrEmptyResults + 1) }
                         continue
                     }
+                    // Chinese OCR can also return Latin app UI and numbers.
+                    // Do not feed those into a Chinese-to-English model.
+                    if (source == "zh" && !block.text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }) continue
                     val key = "$source\u0000$target\u0000${block.text.trim()}"
                     val cachedTranslation = translationCache[key]
                     val translated = if (cachedTranslation != null) cachedTranslation else {
@@ -108,6 +111,7 @@ internal class FrameProcessor(
                             continue
                         } finally { translationNanos += System.nanoTime() - translationStart }
                     }
+                    coroutineContext.ensureActive()
                     if (translated.isBlank()) {
                         telemetry.update { copy(blankTranslations = blankTranslations + 1) }
                         continue
@@ -138,7 +142,7 @@ internal class FrameProcessor(
                     telemetry.update { copy(regionsDetected = regionsDetected + 1, rendering = "Overlay update queued") }
                     telemetry.beginStep(DiagnosticStep.PUBLISH)
                     telemetry.onTranslationPublished()
-                    publish(visible.values.toList())
+                    publish(visible.values.toList(), generation)
                     telemetry.endStep()
                 }
             } finally { if (crop !== frame) crop.recycle() }
@@ -155,7 +159,7 @@ internal class FrameProcessor(
                 rendering = "Overlay update queued"
             )
         }
-        publish(visible.values.toList())
+        publish(visible.values.toList(), generation)
         telemetry.onFrameProcessed()
         telemetry.update { copy(endToEndMs = elapsedMs(started)) }
     }
@@ -238,6 +242,12 @@ internal class FrameProcessor(
 
     private fun safeMessage(error: Throwable): String = (error.message ?: error.javaClass.simpleName).take(180)
     private fun elapsedMs(start: Long) = ((System.nanoTime() - start) / 1_000_000).coerceAtLeast(0)
+
+    fun invalidate() {
+        visible.clear()
+        previousFrame = null
+        previousWidth = 0; previousHeight = 0
+    }
 
     override fun close() {
         latin.close(); chinese.close()

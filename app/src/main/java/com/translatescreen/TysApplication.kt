@@ -6,6 +6,7 @@ import com.translatescreen.pipeline.OfflineTranslator
 import com.translatescreen.pipeline.PipelineTelemetry
 
 class TysApplication : Application() {
+    @Volatile var activityVisible: Boolean = false
     lateinit var packManager: PackManager
         private set
     private val translatorDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) { OfflineTranslator(packManager, this, telemetry) }

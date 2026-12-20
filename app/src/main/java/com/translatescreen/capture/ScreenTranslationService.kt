@@ -47,8 +47,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class ScreenTranslationService : Service() {
     companion object {
@@ -61,6 +63,10 @@ class ScreenTranslationService : Service() {
     }
 
     private val busy = AtomicBoolean(false)
+    private val frameGeneration = AtomicLong(0)
+    private val sceneGuard = FrameChangeGuard()
+    private var lastAppVisible: Boolean? = null
+    @Volatile private var processorGeneration = -1L
     private val frameLock = Any()
     @Volatile private var acceptingFrames = false
     private var frameCompletion: CompletableDeferred<Unit>? = null
@@ -138,11 +144,14 @@ class ScreenTranslationService : Service() {
         val source = prefs.getString("source", "zh") ?: "zh"
         val target = prefs.getString("target", "en") ?: "en"
         val app = application as TysApplication
-        processor = FrameProcessor(source, target, app.translator, app.telemetry) { layers ->
+        processor = FrameProcessor(source, target, app.translator, app.telemetry) { layers, generation ->
             mainHandler.post {
                 val currentOverlay = overlay
-                if (currentOverlay != null) currentOverlay.update(layers)
-                else layers.map { it.cleanBackground }.filterNot { it.isRecycled }.forEach { it.recycle() }
+                // A result can return long after rotation or a scene change.
+                // Never paint pixels from an obsolete frame over the new app.
+                if (currentOverlay != null && generation == frameGeneration.get() && !app.activityVisible && translationEnabled) {
+                    currentOverlay.update(layers)
+                }
             }
         }
         addOverlay()
@@ -169,6 +178,7 @@ class ScreenTranslationService : Service() {
         windowManager?.defaultDisplay?.getRealMetrics(metrics) ?: return
         if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return
         if (metrics.widthPixels == width && metrics.heightPixels == height && metrics.densityDpi == density) return
+        invalidateFrame()
         val replacement = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 3)
         replacement.setOnImageAvailableListener({ sourceReader -> onFrame(sourceReader) }, Handler(worker!!.looper))
         display?.resize(metrics.widthPixels, metrics.heightPixels, metrics.densityDpi)
@@ -183,10 +193,24 @@ class ScreenTranslationService : Service() {
 
     private fun onFrame(sourceReader: ImageReader) {
         val image = try { sourceReader.acquireLatestImage() } catch (_: IllegalStateException) { null } ?: return
-        val telemetry = (application as TysApplication).telemetry
+        val app = application as TysApplication
+        val telemetry = app.telemetry
         telemetry.onFrameCaptured()
+        val ownActivityVisible = app.activityVisible
+        if (lastAppVisible != ownActivityVisible) {
+            lastAppVisible = ownActivityVisible
+            invalidateFrame()
+            sceneGuard.reset(null)
+        }
+        // Never OCR the app's own controls and later paint them over another app.
+        if (ownActivityVisible) { image.close(); return }
         val acquiredAt = System.nanoTime()
         if (image.timestamp > 0L && image.timestamp <= acquiredAt) telemetry.stage("captureDelivery", (acquiredAt - image.timestamp) / 1_000_000)
+        val sample = sampleFrame(image)
+        if (busy.get() && sceneGuard.hasChanged(sample)) {
+            sceneGuard.reset(null)
+            invalidateFrame()
+        }
         val (completion, wasBusy) = synchronized(frameLock) {
             when {
                 !acceptingFrames || !translationEnabled -> null to false
@@ -198,6 +222,8 @@ class ScreenTranslationService : Service() {
             if (wasBusy) telemetry.update { copy(framesDropped = framesDropped + 1) }
             image.close(); return
         }
+        sceneGuard.reset(sample)
+        val generation = frameGeneration.get()
         telemetry.beginStep(DiagnosticStep.FRAME_CONVERSION)
         val conversionStarted = System.nanoTime()
         val bitmap = try { imageToBitmap(image).also { telemetry.endStep() } } catch (error: Exception) {
@@ -211,12 +237,46 @@ class ScreenTranslationService : Service() {
         if (activeProcessor == null) { bitmap.recycle(); completeFrame(completion); return }
         frameJob = scope.launch {
             telemetry.beginStep(DiagnosticStep.FRAME)
-            try { activeProcessor.process(bitmap); telemetry.endStep() }
+            try {
+                if (processorGeneration != generation) {
+                    activeProcessor.invalidate()
+                    processorGeneration = generation
+                }
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                activeProcessor.process(bitmap, generation)
+                telemetry.endStep()
+            }
             catch (error: CancellationException) { telemetry.endStep(false, error); throw error }
             catch (error: Exception) { telemetry.endStep(false, error); (application as TysApplication).telemetry.update { copy(lastError = (error.message ?: error.javaClass.simpleName).take(180)) } }
             catch (error: LinkageError) { telemetry.endStep(false, error); telemetry.update { copy(lastError = "Native library is unavailable") } }
             finally { if (!bitmap.isRecycled) bitmap.recycle(); completeFrame(completion) }
         }.also { job -> job.invokeOnCompletion { if (!bitmap.isRecycled) bitmap.recycle(); completeFrame(completion) } }
+    }
+
+    private fun invalidateFrame() {
+        frameGeneration.incrementAndGet()
+        frameJob?.cancel()
+        mainHandler.post { overlay?.update(emptyList()) }
+    }
+
+    /** A small in-memory sample, never persisted or included in diagnostics. */
+    private fun sampleFrame(image: Image): IntArray? {
+        val plane = image.planes.firstOrNull() ?: return null
+        if (plane.pixelStride < 3 || image.width <= 0 || image.height <= 0) return null
+        val buffer = plane.buffer.duplicate()
+        val base = buffer.position()
+        val result = IntArray(144)
+        for (y in 0 until 12) for (x in 0 until 12) {
+            val px = (x * 2 + 1) * image.width / 24
+            val py = (y * 2 + 1) * image.height / 24
+            val offset = base.toLong() + py.toLong() * plane.rowStride + px.toLong() * plane.pixelStride
+            if (offset < 0 || offset + 2 >= buffer.limit()) return null
+            val i = offset.toInt()
+            result[y * 12 + x] = (buffer.get(i).toInt() and 255) or
+                ((buffer.get(i + 1).toInt() and 255) shl 8) or
+                ((buffer.get(i + 2).toInt() and 255) shl 16)
+        }
+        return result
     }
 
     private fun completeFrame(completion: CompletableDeferred<Unit>) {
@@ -314,6 +374,7 @@ class ScreenTranslationService : Service() {
         root.addView(panel, LinearLayout.LayoutParams(dp(208), LinearLayout.LayoutParams.WRAP_CONTENT))
         toggle.setOnClickListener {
             translationEnabled = !translationEnabled
+            invalidateFrame()
             toggle.text = if (translationEnabled) "Pause translation" else "Resume translation"
         }
         settings.setOnClickListener {
