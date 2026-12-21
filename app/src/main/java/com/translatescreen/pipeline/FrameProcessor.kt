@@ -2,6 +2,7 @@ package com.translatescreen.pipeline
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.os.SystemClock
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
@@ -30,6 +31,7 @@ internal class FrameProcessor(
     private var previousFrame: ByteArray? = null
     private var previousWidth = 0
     private var previousHeight = 0
+    private val emptyRescan = EmptyRescan()
     private val visible = linkedMapOf<Long, TranslationLayer>()
     private val regionTracker = TextRegionTracker()
     // Bounded retry regions contain geometry only, never OCR text or bitmaps.
@@ -56,7 +58,12 @@ internal class FrameProcessor(
         } else {
             detectChangedRegions(current, old, width, height)
         }
-        val dirty = changed + pendingRegions.toList()
+        val nowMs = SystemClock.elapsedRealtime()
+        val shouldRescan = emptyRescan.shouldRescan(nowMs, changed.isNotEmpty(), pendingRegions.isNotEmpty(), visible.isNotEmpty())
+        if (shouldRescan) telemetry.update { copy(emptyRescans = emptyRescans + 1) }
+        // An empty/cancelled first OCR must not permanently suppress recognition
+        // of a static screen. Limit fallback full-screen OCR to one per interval.
+        val dirty = changed + pendingRegions.toList() + if (shouldRescan) listOf(Rect(0, 0, width, height)) else emptyList()
         pendingRegions.clear()
         previousFrame = current; previousWidth = width; previousHeight = height
         telemetry.endStep()
@@ -92,16 +99,27 @@ internal class FrameProcessor(
                 recognitionNanos += System.nanoTime() - recognitionStart
                 telemetry.onOcrCompleted()
                 telemetry.stage("textDetection+recognition", recognitionNanos / 1_000_000)
-                telemetry.update { copy(recognition = "Completed; ${result.textBlocks.size} text blocks") }
+                val blocks = result.textBlocks
+                val candidates = blocks.flatMap { units(it) }
+                telemetry.update { copy(
+                    recognition = "Completed; ${blocks.size} text blocks, ${candidates.size} candidate regions",
+                    ocrBlocks = ocrBlocks + blocks.size,
+                    ocrLines = ocrLines + blocks.sumOf { it.lines.size },
+                    ocrElements = ocrElements + blocks.sumOf { block -> block.lines.sumOf { it.elements.size } },
+                    ocrCandidates = ocrCandidates + candidates.size,
+                ) }
                 if (result.textBlocks.isEmpty()) {
                     telemetry.update { copy(ocrEmptyResults = ocrEmptyResults + 1) }
                 }
-                for (unit in result.textBlocks.flatMap { units(it) }) {
+                for (unit in candidates) {
                     coroutineContext.ensureActive()
                     val blockBox = unit.bounds
                     val global = Rect(blockBox).apply { offset(area.left, area.top); intersect(0, 0, width, height) }
                     if (global.isEmpty) continue
-                    if (excludedControls != null && Rect.intersects(global, excludedControls)) continue
+                    if (excludedControls != null && Rect.intersects(global, excludedControls)) {
+                        telemetry.update { copy(controlExcludedCandidates = controlExcludedCandidates + 1) }
+                        continue
+                    }
                     if (unit.text.isBlank()) {
                         telemetry.update { copy(ocrEmptyResults = ocrEmptyResults + 1) }
                         continue
@@ -206,13 +224,15 @@ internal class FrameProcessor(
 
     private data class OcrUnit(val text: String, val bounds: Rect, val masks: List<Rect>)
 
-    // Use consecutive Han-only OCR elements, not whole mixed-language blocks.
-    // English-only elements are neither sent to the model nor painted over.
+    // Prefer element boxes, but ML Kit may supply a line without elements.
+    // Mixed Han/Latin elements are split into approximate code-point spans.
     private fun units(block: Text.TextBlock): List<OcrUnit> = block.lines.flatMap { line ->
         if (source != "zh") {
             val box = line.boundingBox
             if (box == null || line.text.isBlank()) emptyList() else listOf(OcrUnit(line.text, Rect(box), listOf(Rect(box))))
         } else {
+            val pieces = if (line.elements.none { it.boundingBox != null }) listOf(line.text to line.boundingBox)
+                else line.elements.map { it.text to it.boundingBox }
             val out = mutableListOf<OcrUnit>()
             var text = StringBuilder()
             var bounds: Rect? = null
@@ -222,13 +242,23 @@ internal class FrameProcessor(
                 if (box != null) out.add(OcrUnit(text.toString(), box, masks.toList()))
                 text = StringBuilder(); bounds = null; masks = mutableListOf()
             }
-            for (element in line.elements) {
-                val box = element.boundingBox
-                if (box == null || !ChineseTextFilter.isHanOnlyUnit(element.text)) { flush(); continue }
-                text.append(element.text)
-                val currentBounds = bounds
-                if (currentBounds == null) bounds = Rect(box) else currentBounds.union(box)
-                masks.add(Rect(box))
+            for ((part, box) in pieces) {
+                if (box == null || box.isEmpty) { flush(); continue }
+                val spans = ChineseTextFilter.spans(part)
+                if (spans.isEmpty()) { flush(); continue }
+                for (span in spans) {
+                    val fullElement = span.start == 0 && span.end == span.total
+                    if (!fullElement) flush()
+                    val left = box.left + (box.width().toLong() * span.start / span.total).toInt()
+                    val right = box.left + (box.width().toLong() * span.end / span.total).toInt()
+                    val spanBox = Rect(left, box.top, right.coerceAtLeast(left + 1).coerceAtMost(box.right), box.bottom)
+                    if (spanBox.isEmpty) continue
+                    text.append(span.text)
+                    val currentBounds = bounds
+                    if (currentBounds == null) bounds = Rect(spanBox) else currentBounds.union(spanBox)
+                    masks.add(spanBox)
+                    if (!fullElement) flush()
+                }
             }
             flush()
             out
@@ -317,7 +347,7 @@ internal class FrameProcessor(
         regionTracker.clear()
         pendingRegions.clear()
         previousFrame = null
-        previousWidth = 0; previousHeight = 0
+        previousWidth = 0; previousHeight = 0; emptyRescan.reset()
     }
 
     override fun close() {
