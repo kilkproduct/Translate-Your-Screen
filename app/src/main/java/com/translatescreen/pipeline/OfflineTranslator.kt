@@ -75,14 +75,13 @@ class OfflineTranslator(
         val loaded = if (cached?.fingerprint == fingerprint && cached.marian) {
             cached
         } else {
-            telemetry.beginStep(DiagnosticStep.MODEL_LOAD)
-            closeAll()
-            loadMarian(id, directory, metadata).also { handles[id] = it; telemetry.endStep() }
+            tracked(DiagnosticStep.MODEL_LOAD) {
+                closeAll()
+                loadMarian(id, directory, metadata).also { handles[id] = it }
+            }
         }
         ensureActive()
-        telemetry.beginStep(DiagnosticStep.INFERENCE)
-        val result = JSONObject(NativeEngine.engineTranslate(loaded.handle, text))
-        telemetry.endStep()
+        val result = tracked(DiagnosticStep.INFERENCE) { JSONObject(NativeEngine.engineTranslate(loaded.handle, text)) }
         telemetry.stage("mtEncode", result.optLong("encodeMs", 0))
         telemetry.stage("mtBeam", result.optLong("beamMs", 0))
         val steps = result.optLong("steps", 0)
@@ -109,15 +108,20 @@ class OfflineTranslator(
         val loaded = if (cached?.fingerprint == fingerprint && !cached.marian) {
             cached
         } else {
-            telemetry.beginStep(DiagnosticStep.MODEL_LOAD)
-            closeAll()
-            loadLegacy(id, metadata).also { handles[id] = it; telemetry.endStep() }
+            tracked(DiagnosticStep.MODEL_LOAD) {
+                closeAll()
+                loadLegacy(id, metadata).also { handles[id] = it }
+            }
         }
         ensureActive()
-        telemetry.beginStep(DiagnosticStep.INFERENCE)
-        val result = JSONObject(NativeEngine.engineTranslate(loaded.handle, text))
-        telemetry.endStep()
+        val result = tracked(DiagnosticStep.INFERENCE) { JSONObject(NativeEngine.engineTranslate(loaded.handle, text)) }
         return result.getString("text")
+    }
+
+    private inline fun <T> tracked(step: DiagnosticStep, block: () -> T): T {
+        telemetry.beginStep(step)
+        return try { block().also { telemetry.endStep(step) } }
+        catch (error: Throwable) { telemetry.endStep(step, false, error); throw error }
     }
 
     private fun fingerprintOf(metadata: MarianPack): String =

@@ -9,7 +9,7 @@ An experimental native Android screen-translation application. It uses a user-au
 3. Open an app with capturable Chinese text. New/changed regions are recognized locally; cached exact-text translations can be reused. Secure content may not be captured. The app's own foreground UI is excluded. Translation is an approximation drawn in a separate Android overlay, not modification of another app's framebuffer.
 4. Stop via the floating control, notification, app, or Android's projection controls. Reauthorization is required for another session.
 
-Enable Developer mode in Settings to inspect event rates, counters, timing, PSS and current pipeline step. **Export privacy-safe diagnostics** saves a JSON report only when requested; it includes device model and Android version but excludes screenshots, OCR/translated text and exception messages. It is not automatically uploaded.
+Enable Developer mode in Settings to inspect event rates, counters, timing, PSS and current pipeline step. **Export privacy-safe diagnostics** saves a JSON report only when requested; it includes device model, Android version, source build revision, capture dimensions, language pair, counters and bounded timing/failure summaries, but excludes screenshots, OCR/translated text and exception messages. It is not automatically uploaded.
 
 ## Privacy and limitations
 

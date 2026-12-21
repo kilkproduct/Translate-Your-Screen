@@ -151,19 +151,25 @@ class ScreenTranslationService : Service() {
         @Suppress("DEPRECATION")
         windowManager!!.defaultDisplay.getRealMetrics(metrics)
         width = metrics.widthPixels; height = metrics.heightPixels; density = metrics.densityDpi
+        (application as TysApplication).telemetry.update { copy(captureWidth = width, captureHeight = height, captureDensity = density) }
         check(width > 0 && height > 0) { "Display size is invalid" }
         reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
         val prefs = getSharedPreferences("translation", MODE_PRIVATE)
         val source = prefs.getString("source", "zh") ?: "zh"
         val target = prefs.getString("target", "en") ?: "en"
         val app = application as TysApplication
+        app.telemetry.update { copy(sessionSource = source, sessionTarget = target) }
         processor = FrameProcessor(source, target, app.translator, app.telemetry) { layers, generation ->
+            app.telemetry.update { copy(overlaySubmissions = overlaySubmissions + 1) }
             mainHandler.post {
                 val currentOverlay = overlay
                 // A result can return long after rotation or a scene change.
                 // Never paint pixels from an obsolete frame over the new app.
                 if (currentOverlay != null && generation == frameGeneration.get() && !app.activityVisible && translationEnabled) {
                     currentOverlay.update(layers)
+                    app.telemetry.update { copy(overlayUpdatesApplied = overlayUpdatesApplied + 1) }
+                } else {
+                    app.telemetry.update { copy(staleUpdatesSuppressed = staleUpdatesSuppressed + 1) }
                 }
             }
         }
@@ -191,6 +197,7 @@ class ScreenTranslationService : Service() {
         windowManager?.defaultDisplay?.getRealMetrics(metrics) ?: return
         if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return
         if (metrics.widthPixels == width && metrics.heightPixels == height && metrics.densityDpi == density) return
+        (application as TysApplication).telemetry.update { copy(resizeInvalidations = resizeInvalidations + 1) }
         invalidateFrame()
         val replacement = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 3)
         replacement.setOnImageAvailableListener({ sourceReader -> onFrame(sourceReader) }, Handler(worker!!.looper))
@@ -199,6 +206,7 @@ class ScreenTranslationService : Service() {
         val old = reader
         reader = replacement
         width = metrics.widthPixels; height = metrics.heightPixels; density = metrics.densityDpi
+        (application as TysApplication).telemetry.update { copy(captureWidth = width, captureHeight = height, captureDensity = density) }
         clampFloatingMenu()
         old?.setOnImageAvailableListener(null, null)
         old?.close()
@@ -212,15 +220,17 @@ class ScreenTranslationService : Service() {
         val ownActivityVisible = app.activityVisible
         if (lastAppVisible != ownActivityVisible) {
             lastAppVisible = ownActivityVisible
+            telemetry.update { copy(activityVisibilityInvalidations = activityVisibilityInvalidations + 1) }
             invalidateFrame()
             sceneGuard.reset(null)
         }
         // Never OCR the app's own controls and later paint them over another app.
-        if (ownActivityVisible) { image.close(); return }
+        if (ownActivityVisible) { telemetry.update { copy(framesOwnActivity = framesOwnActivity + 1) }; image.close(); return }
         val acquiredAt = System.nanoTime()
         if (image.timestamp > 0L && image.timestamp <= acquiredAt) telemetry.stage("captureDelivery", (acquiredAt - image.timestamp) / 1_000_000)
         val sample = sampleFrame(image)
-        if (busy.get() && sceneGuard.hasChanged(sample)) {
+        if (busy.get() && sceneGuard.hasChanged(sample, android.os.SystemClock.elapsedRealtime())) {
+            telemetry.update { copy(sceneInvalidations = sceneInvalidations + 1) }
             sceneGuard.reset(null)
             invalidateFrame()
         }
@@ -232,6 +242,7 @@ class ScreenTranslationService : Service() {
             }
         }
         if (completion == null) {
+            if (!translationEnabled) telemetry.update { copy(framesPaused = framesPaused + 1) }
             if (wasBusy) telemetry.update { copy(framesDropped = framesDropped + 1) }
             image.close(); return
         }
@@ -239,8 +250,8 @@ class ScreenTranslationService : Service() {
         val generation = frameGeneration.get()
         telemetry.beginStep(DiagnosticStep.FRAME_CONVERSION)
         val conversionStarted = System.nanoTime()
-        val bitmap = try { imageToBitmap(image).also { telemetry.endStep() } } catch (error: Exception) {
-            telemetry.endStep(false, error)
+        val bitmap = try { imageToBitmap(image).also { telemetry.endStep(DiagnosticStep.FRAME_CONVERSION) } } catch (error: Exception) {
+            telemetry.endStep(DiagnosticStep.FRAME_CONVERSION, false, error)
             telemetry.update { copy(lastError = "Frame conversion failed: ${(error.message ?: "unknown").take(100)}") }
             null
         } finally { image.close() }
@@ -249,6 +260,7 @@ class ScreenTranslationService : Service() {
         val activeProcessor = processor
         if (activeProcessor == null) { bitmap.recycle(); completeFrame(completion); return }
         frameJob = scope.launch {
+            val frameStarted = System.nanoTime()
             telemetry.beginStep(DiagnosticStep.FRAME)
             try {
                 if (processorGeneration != generation) {
@@ -257,12 +269,12 @@ class ScreenTranslationService : Service() {
                 }
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 activeProcessor.process(bitmap, generation, excludedControlBounds?.let { Rect(it) })
-                telemetry.endStep()
+                telemetry.endStep(DiagnosticStep.FRAME)
             }
-            catch (error: CancellationException) { telemetry.endStep(false, error); throw error }
-            catch (error: Exception) { telemetry.endStep(false, error); (application as TysApplication).telemetry.update { copy(lastError = (error.message ?: error.javaClass.simpleName).take(180)) } }
-            catch (error: LinkageError) { telemetry.endStep(false, error); telemetry.update { copy(lastError = "Native library is unavailable") } }
-            finally { if (!bitmap.isRecycled) bitmap.recycle(); completeFrame(completion) }
+            catch (error: CancellationException) { telemetry.endStep(DiagnosticStep.FRAME, false, error); telemetry.update { copy(frameCancellations = frameCancellations + 1) }; throw error }
+            catch (error: Exception) { telemetry.endStep(DiagnosticStep.FRAME, false, error); telemetry.update { copy(frameErrors = frameErrors + 1, lastError = (error.message ?: error.javaClass.simpleName).take(180)) } }
+            catch (error: LinkageError) { telemetry.endStep(DiagnosticStep.FRAME, false, error); telemetry.update { copy(frameErrors = frameErrors + 1, lastError = "Native library is unavailable") } }
+            finally { telemetry.stage("frameProcessing", (System.nanoTime() - frameStarted).coerceAtLeast(0) / 1_000_000); if (!bitmap.isRecycled) bitmap.recycle(); completeFrame(completion) }
         }.also { job -> job.invokeOnCompletion { if (!bitmap.isRecycled) bitmap.recycle(); completeFrame(completion) } }
     }
 
@@ -342,6 +354,7 @@ class ScreenTranslationService : Service() {
             alpha = if (Build.VERSION.SDK_INT >= 31) minOf(0.8f, maxTouchOpacity) else 1f
         }
         manager.addView(view, params)
+        (application as TysApplication).telemetry.update { copy(overlayWindowAlpha = params.alpha) }
         overlay = view
     }
 
@@ -397,6 +410,7 @@ class ScreenTranslationService : Service() {
         toggle.setOnClickListener {
             translationEnabled = !translationEnabled
             (application as TysApplication).telemetry.transitionSession(if (translationEnabled) SessionState.ACTIVE else SessionState.PAUSED)
+            (application as TysApplication).telemetry.update { copy(pauseInvalidations = pauseInvalidations + 1) }
             invalidateFrame()
             toggle.text = if (translationEnabled) "Pause translation" else "Resume translation"
         }

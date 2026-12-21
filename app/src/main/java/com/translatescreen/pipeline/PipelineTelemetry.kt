@@ -23,6 +23,9 @@ class PipelineTelemetry {
     private var lastPssBytes = 0L
 
     private val history = DiagnosticHistory()
+    private val timings = mutableMapOf<String, TimingSummary>()
+    private var sessionStartMs = 0L
+    private var sessionEndMs: Long? = null
     private val captureRate = FpsRate()
     private val processRate = FpsRate()
     private val ocrRate = FpsRate()
@@ -51,7 +54,7 @@ class PipelineTelemetry {
     }
 
     @Synchronized internal fun beginStep(step: DiagnosticStep) { history.begin(step, now()) }
-    @Synchronized internal fun endStep(success: Boolean = true, error: Throwable? = null) {
+    @Synchronized internal fun endStep(step: DiagnosticStep, success: Boolean = true, error: Throwable? = null) {
         val category = when (error) {
             is MissingLanguagePackException -> DiagnosticFailure.MISSING_PACK
             is kotlinx.coroutines.CancellationException -> DiagnosticFailure.CANCELLED
@@ -61,10 +64,11 @@ class PipelineTelemetry {
             null -> null
             else -> DiagnosticFailure.OTHER
         }
-        history.finish(if (success) DiagnosticOutcome.COMPLETED else DiagnosticOutcome.FAILED, now(), category)
+        history.finish(step, if (success) DiagnosticOutcome.COMPLETED else DiagnosticOutcome.FAILED, now(), category)
     }
     @Synchronized internal fun historySnapshot(): DiagnosticHistorySnapshot = DiagnosticHistorySnapshot(
-        history.currentStep(), history.currentElapsedMs(now()), history.snapshot()
+        history.currentStep(), history.currentElapsedMs(now()), history.snapshot(), history.failureSnapshot(), history.totalsSnapshot(),
+        (if (sessionStartMs == 0L) 0L else (sessionEndMs ?: now()).minus(sessionStartMs).coerceAtLeast(0)), timings.mapValues { it.value.snapshot() }
     )
 
     @Synchronized fun transitionSession(next: SessionState): Boolean {
@@ -78,8 +82,15 @@ class PipelineTelemetry {
     /** Forces a rate refresh with no other state change (periodic tick while a session runs). */
     fun tickRates() { update { this } }
 
-    fun stage(name: String, elapsedMs: Long) {
+    @Synchronized fun stage(name: String, elapsedMs: Long) {
+        // Only fixed stage names are collected; never accept arbitrary strings in export.
+        if (name !in TIMING_NAMES) return
+        timings.getOrPut(name) { TimingSummary() }.add(elapsedMs)
         update { copy(stageMs = stageMs + (name to elapsedMs)) }
+    }
+
+    private companion object {
+        val TIMING_NAMES = setOf("captureDelivery", "captureConversion", "changeDetection", "textDetection+recognition", "ocrSingle", "mtEncode", "mtBeam", "modelInitialization", "translation", "reconstruction", "overlayDraw", "frameProcessing")
     }
 
     // ---- session lifecycle -------------------------------------------------
@@ -87,7 +98,7 @@ class PipelineTelemetry {
     /** Called when capture starts: counters and rates restart with the session. */
     @Synchronized fun sessionStarted() {
         captureRate.reset(); processRate.reset(); ocrRate.reset(); translationRate.reset(); overlayRate.reset()
-        history.reset(now())
+        sessionStartMs = now(); sessionEndMs = null; history.reset(sessionStartMs); timings.clear()
         update {
             copy(
                 sessionActive = true,
@@ -97,6 +108,23 @@ class PipelineTelemetry {
                 framesProcessed = 0,
                 framesDropped = 0,
                 framesPaused = 0,
+                framesOwnActivity = 0,
+                sceneInvalidations = 0,
+                activityVisibilityInvalidations = 0,
+                resizeInvalidations = 0,
+                pauseInvalidations = 0,
+                frameCancellations = 0,
+                frameErrors = 0,
+                modelBackendWasCpu = false,
+                overlaySubmissions = 0,
+                overlayUpdatesApplied = 0,
+                staleUpdatesSuppressed = 0,
+                overlayDrawCount = 0,
+                dirtyRegionCount = 0,
+                ocrCropCount = 0,
+                deferredQueueOverflows = 0,
+                visibleLayers = 0,
+                pendingRegions = 0,
                 regionsDetected = 0,
                 deferredBlocks = 0,
                 cacheHits = 0,
@@ -124,7 +152,8 @@ class PipelineTelemetry {
 
     /** Called when capture stops: rates go back to unavailable. */
     @Synchronized fun sessionStopped() {
-        history.finish(DiagnosticOutcome.FAILED, now())
+        sessionEndMs = now()
+        history.finishAll(sessionEndMs!!)
         captureRate.reset(); processRate.reset(); ocrRate.reset(); translationRate.reset(); overlayRate.reset()
         update { copy(sessionActive = false, sessionState = if (sessionState == SessionState.ERROR) SessionState.ERROR else SessionState.STOPPED) }
     }
@@ -150,6 +179,7 @@ class PipelineTelemetry {
 
     @Synchronized fun onOverlayDrawn() {
         overlayRate.tick(now())
+        update { copy(overlayDrawCount = overlayDrawCount + 1) }
     }
 
     /** True when a translation update happened within [withinMs] (menu activity indicator). */
@@ -178,6 +208,33 @@ data class DiagnosticsSnapshot(
     val framesProcessed: Long = 0,
     val framesDropped: Long = 0,
     val framesPaused: Long = 0,
+    val framesOwnActivity: Long = 0,
+    val sceneInvalidations: Long = 0,
+    val activityVisibilityInvalidations: Long = 0,
+    val resizeInvalidations: Long = 0,
+    val pauseInvalidations: Long = 0,
+    val frameCancellations: Long = 0,
+    val frameErrors: Long = 0,
+    val modelBackendWasCpu: Boolean = false,
+    val overlaySubmissions: Long = 0,
+    val overlayUpdatesApplied: Long = 0,
+    val staleUpdatesSuppressed: Long = 0,
+    val overlayDrawCount: Long = 0,
+    val dirtyRegionCount: Long = 0,
+    val ocrCropCount: Long = 0,
+    val deferredQueueOverflows: Long = 0,
+    val visibleLayers: Int = 0,
+    val pendingRegions: Int = 0,
+    val sessionSource: String = "",
+    val sessionTarget: String = "",
+    val captureWidth: Int = 0,
+    val captureHeight: Int = 0,
+    val captureDensity: Int = 0,
+    val overlayOriginX: Int = 0,
+    val overlayOriginY: Int = 0,
+    val overlayWidth: Int = 0,
+    val overlayHeight: Int = 0,
+    val overlayWindowAlpha: Float = 0f,
     val regionsDetected: Long = 0,
     val deferredBlocks: Long = 0,
     val cacheHits: Long = 0,
@@ -213,4 +270,8 @@ internal data class DiagnosticHistorySnapshot(
     val currentStep: DiagnosticStep?,
     val currentElapsedMs: Long?,
     val events: List<DiagnosticEvent>,
+    val failures: List<DiagnosticEvent>,
+    val stepTotals: Map<DiagnosticStep, DiagnosticStepTotals>,
+    val sessionDurationMs: Long,
+    val timingSummaries: Map<String, TimingSummarySnapshot>,
 )

@@ -236,16 +236,75 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
                     put("failureCategory", event.failure?.name ?: JSONObject.NULL)
                 }) }
             }
+            val failures = JSONArray().apply {
+                history.failures.forEach { event -> put(JSONObject().apply {
+                    put("sessionElapsedMs", event.atMs)
+                    put("step", event.step.name)
+                    put("elapsedMs", event.elapsedMs ?: JSONObject.NULL)
+                    put("failureCategory", event.failure?.name ?: JSONObject.NULL)
+                }) }
+            }
+            val stepTotals = JSONObject().apply {
+                history.stepTotals.forEach { (step, total) -> put(step.name, JSONObject().apply {
+                    put("started", total.started)
+                    put("completed", total.completed)
+                    put("failed", total.failed)
+                    put("cancelled", total.cancelled)
+                    put("maxCompletedMs", if (total.completed > 0) total.maxCompletedMs else JSONObject.NULL)
+                }) }
+            }
+            val timingSummaries = JSONObject().apply {
+                history.timingSummaries.forEach { (stage, timing) -> put(stage, JSONObject().apply {
+                    put("count", timing.count)
+                    put("p50UpperMs", timing.p50UpperMs ?: JSONObject.NULL)
+                    put("p95UpperMs", timing.p95UpperMs ?: JSONObject.NULL)
+                    put("maxMs", timing.maxMs ?: JSONObject.NULL)
+                }) }
+            }
+            val observations = JSONArray().apply {
+                if (current.framesCaptured > 0 && current.framesProcessed == 0L) put("NO_PROCESSED_FRAMES")
+                if (current.ocrCropCount > 0 && current.ocrCandidates == 0L) put("NO_OCR_CANDIDATES")
+                if (current.ocrCandidates > 0 && current.cacheMisses + current.cacheHits == 0L) put("NO_TRANSLATION_ATTEMPTS")
+                if (current.frameCancellations > 0) put("FRAME_CANCELLATIONS_OCCURRED")
+                if (current.framesCaptured > 0 && current.framesDropped * 100 / current.framesCaptured >= 75) put("HIGH_BUSY_DROP_RATE")
+                if (current.deferredQueueOverflows > 0) put("DEFERRED_QUEUE_OVERFLOW")
+                if ((history.timingSummaries["ocrSingle"]?.p50UpperMs ?: 0) >= 2500) put("SLOW_OCR_MEDIAN_BOUND")
+                if ((history.timingSummaries["mtBeam"]?.p50UpperMs ?: 0) >= 2500) put("SLOW_BEAM_MEDIAN_BOUND")
+            }
             payload.value = JSONObject().apply {
-                put("format", "tys-diagnostics-v2")
+                put("format", "tys-diagnostics-v3")
                 put("appVersion", BuildConfig.VERSION_NAME)
+                put("appVersionCode", BuildConfig.VERSION_CODE)
+                put("buildRevision", BuildConfig.BUILD_REVISION)
+                put("sessionDurationMs", history.sessionDurationMs)
+                put("timingPercentilesAreBucketUpperBounds", true)
+                put("timingNotes", "OCR and model summaries contain completed samples; frameProcessing also includes cancelled or failed work. These are not capture-to-display latency. Recent events track nested stages independently but are bounded; simultaneous operations of the same stage are not distinguished.")
+                put("timingSummaries", timingSummaries)
+                put("stepTotals", stepTotals)
+                put("observations", observations)
+                put("recentFailures", failures)
+                put("languagePair", JSONObject().apply {
+                    val allowed = setOf("zh", "en", "ja", "ko", "fr", "de", "es", "pt", "it", "ru")
+                    put("source", current.sessionSource.takeIf { it in allowed } ?: JSONObject.NULL)
+                    put("target", current.sessionTarget.takeIf { it in allowed } ?: JSONObject.NULL)
+                })
+                put("captureGeometry", JSONObject().apply {
+                    put("widthPx", current.captureWidth)
+                    put("heightPx", current.captureHeight)
+                    put("densityDpi", current.captureDensity)
+                    put("overlayOriginXPx", current.overlayOriginX)
+                    put("overlayOriginYPx", current.overlayOriginY)
+                    put("overlayWidthPx", current.overlayWidth)
+                    put("overlayHeightPx", current.overlayHeight)
+                    put("overlayWindowAlpha", current.overlayWindowAlpha.toDouble())
+                })
                 put("androidApi", Build.VERSION.SDK_INT)
                 put("deviceModel", Build.MODEL)
                 put("supportedAbis", JSONArray(Build.SUPPORTED_ABIS.toList()))
                 put("overlayPermissionGranted", Settings.canDrawOverlays(context))
                 put("installedPackCount", installedPacks.size)
                 put("modelInitialized", current.stageMs.containsKey("modelInitialization"))
-                put("backend", if (current.activeBackend.contains("ONNX Runtime CPU")) "ONNX Runtime CPU" else JSONObject.NULL)
+                put("backend", if (current.modelBackendWasCpu) "ONNX Runtime CPU" else JSONObject.NULL)
                 put("sessionActive", current.sessionActive)
                 put("sessionState", current.sessionState.name)
                 put("errorPresent", current.lastError != null)
@@ -257,6 +316,23 @@ internal fun DeveloperScreen(snapshot: DiagnosticsSnapshot, app: TysApplication,
                     put("framesCaptured", current.framesCaptured)
                     put("framesProcessed", current.framesProcessed)
                     put("framesDropped", current.framesDropped)
+                    put("framesOwnActivity", current.framesOwnActivity)
+                    put("framesPaused", current.framesPaused)
+                    put("frameCancellations", current.frameCancellations)
+                    put("frameErrors", current.frameErrors)
+                    put("sceneInvalidations", current.sceneInvalidations)
+                    put("activityVisibilityInvalidations", current.activityVisibilityInvalidations)
+                    put("resizeInvalidations", current.resizeInvalidations)
+                    put("pauseInvalidations", current.pauseInvalidations)
+                    put("dirtyRegions", current.dirtyRegionCount)
+                    put("ocrCrops", current.ocrCropCount)
+                    put("deferredQueueOverflows", current.deferredQueueOverflows)
+                    put("overlaySubmissions", current.overlaySubmissions)
+                    put("overlayUpdatesApplied", current.overlayUpdatesApplied)
+                    put("staleUpdatesSuppressed", current.staleUpdatesSuppressed)
+                    put("overlayDraws", current.overlayDrawCount)
+                    put("lastCompletedVisibleLayers", current.visibleLayers)
+                    put("lastCompletedPendingRegions", current.pendingRegions)
                     put("translatedBlocks", current.regionsDetected)
                     put("deferredBlocks", current.deferredBlocks)
                     put("translationCacheHits", current.cacheHits)

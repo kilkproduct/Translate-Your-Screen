@@ -66,9 +66,9 @@ internal class FrameProcessor(
         val dirty = changed + pendingRegions.toList() + if (shouldRescan) listOf(Rect(0, 0, width, height)) else emptyList()
         pendingRegions.clear()
         previousFrame = current; previousWidth = width; previousHeight = height
-        telemetry.endStep()
+        telemetry.endStep(DiagnosticStep.CHANGE_DETECTION)
         telemetry.stage("changeDetection", elapsedMs(dirtyStart))
-        telemetry.update { copy(changeDetection = "Active; ${dirty.size} changed regions") }
+        telemetry.update { copy(changeDetection = "Active; ${dirty.size} changed regions", dirtyRegionCount = dirtyRegionCount + dirty.size) }
         if (dirty.isEmpty()) {
             val covered = visible.filterValues { excludedControls != null && Rect.intersects(it.textBounds, excludedControls) }.keys.toList()
             covered.forEach { visible.remove(it) }
@@ -94,9 +94,13 @@ internal class FrameProcessor(
             try {
                 telemetry.beginStep(DiagnosticStep.OCR)
                 val recognitionStart = System.nanoTime()
-                val result = recognizer.process(InputImage.fromBitmap(crop, 0)).await()
-                telemetry.endStep()
-                recognitionNanos += System.nanoTime() - recognitionStart
+                telemetry.update { copy(ocrCropCount = ocrCropCount + 1) }
+                val result = try { recognizer.process(InputImage.fromBitmap(crop, 0)).await() }
+                catch (error: Exception) { telemetry.endStep(DiagnosticStep.OCR, false, error); throw error }
+                telemetry.endStep(DiagnosticStep.OCR)
+                val ocrElapsed = System.nanoTime() - recognitionStart
+                telemetry.stage("ocrSingle", ocrElapsed / 1_000_000)
+                recognitionNanos += ocrElapsed
                 telemetry.onOcrCompleted()
                 telemetry.stage("textDetection+recognition", recognitionNanos / 1_000_000)
                 val blocks = result.textBlocks
@@ -130,7 +134,7 @@ internal class FrameProcessor(
                         // Retry using a fresh frame, so one slow model call cannot
                         // force every remaining region to wait in the same frame.
                         if (pendingRegions.size < 64) pendingRegions.add(Rect(global))
-                        else { pendingRegions.clear(); pendingRegions.add(Rect(0, 0, width, height)) }
+                        else { pendingRegions.clear(); pendingRegions.add(Rect(0, 0, width, height)); telemetry.update { copy(deferredQueueOverflows = deferredQueueOverflows + 1) } }
                         telemetry.update { copy(deferredBlocks = deferredBlocks + 1) }
                         continue
                     }
@@ -143,10 +147,10 @@ internal class FrameProcessor(
                         telemetry.beginStep(DiagnosticStep.TRANSLATION)
                         val translationStart = System.nanoTime()
                         telemetry.update { copy(translation = "Running local inference") }
-                        try { translator.translate(source, target, unit.text.trim()) { coroutineContext.ensureActive() }.also { if (it.isNotBlank()) translationCache[key] = it; telemetry.endStep() } }
-                        catch (error: kotlinx.coroutines.CancellationException) { telemetry.endStep(false, error); throw error }
+                        try { translator.translate(source, target, unit.text.trim()) { coroutineContext.ensureActive() }.also { if (it.isNotBlank()) translationCache[key] = it; telemetry.endStep(DiagnosticStep.TRANSLATION) } }
+                        catch (error: kotlinx.coroutines.CancellationException) { telemetry.endStep(DiagnosticStep.TRANSLATION, false, error); throw error }
                         catch (error: Exception) {
-                            telemetry.endStep(false, error)
+                            telemetry.endStep(DiagnosticStep.TRANSLATION, false, error)
                             telemetry.update {
                                 copy(
                                     translation = "Unavailable",
@@ -169,13 +173,14 @@ internal class FrameProcessor(
                         copy(
                             translation = "Local ONNX model · ${translator.activeBackend}",
                             activeBackend = "Translation: ${translator.activeBackend}; Rust image kernels: CPU",
+                            modelBackendWasCpu = translator.activeBackend.contains("ONNX Runtime CPU"),
                             lastError = translator.initializationIssue ?: lastError
                         )
                     }
                     telemetry.beginStep(DiagnosticStep.RECONSTRUCTION)
                     val reconstructionStart = System.nanoTime()
                     val reconstructed = reconstruct(frame, area, unit, global)
-                    telemetry.endStep(reconstructed != null)
+                    telemetry.endStep(DiagnosticStep.RECONSTRUCTION, reconstructed != null)
                     reconstructionNanos += System.nanoTime() - reconstructionStart
                     if (reconstructed == null) {
                         telemetry.update { copy(reconstructFailures = reconstructFailures + 1) }
@@ -196,7 +201,7 @@ internal class FrameProcessor(
                     telemetry.beginStep(DiagnosticStep.PUBLISH)
                     telemetry.onTranslationPublished()
                     publish(visible.values.toList(), generation)
-                    telemetry.endStep()
+                    telemetry.endStep(DiagnosticStep.PUBLISH)
                 }
             } finally { if (crop !== frame) crop.recycle() }
         }
@@ -209,7 +214,9 @@ internal class FrameProcessor(
                 recognition = "On-device ML Kit",
                 layout = "${visible.size} retained text blocks",
                 reconstruction = if (replacements.isEmpty()) "No translated masks" else "Background reconstruction · ${replacements.size} regions",
-                rendering = "Overlay update queued"
+                rendering = "Overlay update queued",
+                visibleLayers = visible.size,
+                pendingRegions = this@FrameProcessor.pendingRegions.size,
             )
         }
         publish(visible.values.toList(), generation)
@@ -344,6 +351,7 @@ internal class FrameProcessor(
 
     fun invalidate() {
         visible.clear()
+        telemetry.update { copy(visibleLayers = 0, pendingRegions = 0) }
         regionTracker.clear()
         pendingRegions.clear()
         previousFrame = null

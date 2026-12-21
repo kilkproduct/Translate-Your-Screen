@@ -43,7 +43,10 @@ internal class OverlayView(context: Context, private val telemetry: PipelineTele
         canvas.restore()
         telemetry.onOverlayDrawn()
         telemetry.stage("overlayDraw", (System.nanoTime() - started).coerceAtLeast(0) / 1_000_000)
-        telemetry.update { copy(rendering = if (isHardwareAccelerated) "Hardware-accelerated Android Canvas overlay" else "Software Canvas overlay") }
+        telemetry.update { copy(
+            rendering = if (isHardwareAccelerated) "Hardware-accelerated Android Canvas overlay" else "Software Canvas overlay",
+            overlayOriginX = origin[0], overlayOriginY = origin[1], overlayWidth = width, overlayHeight = height,
+        ) }
     }
 
     private fun drawTranslation(canvas: Canvas, text: String, bounds: Rect) {

@@ -23,6 +23,9 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+        // CI supplies a public source revision, not an installation identifier.
+        val revision = providers.environmentVariable("GITHUB_SHA").orElse("local").get()
+        buildConfigField("String", "BUILD_REVISION", "\"${revision.takeIf { it.matches(Regex("[0-9a-fA-F]{7,40}")) } ?: "local"}\"")
         // Keep the native + ONNX Runtime payload to the ABIs this app ships.
         ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
