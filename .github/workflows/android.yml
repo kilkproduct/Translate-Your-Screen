@@ -69,38 +69,212 @@ jobs:
           } > ci-logs/toolchain-versions.txt 2>&1
           cat ci-logs/toolchain-versions.txt
 
+      - name: Fetch translation model for JVM tests
+        id: marian-model
+        run: |
+          mkdir -p ci-logs
+          curl -L --fail --retry 3 -o ci-logs/mt-zh-en.zip https://github.com/CN-Miaos/miaoyi-face-models/releases/download/v1.0/mt-zh-en.zip
+          echo "5fed6e1ccf29058586f73b8e7345ebc41acc447310ae207a27a25b38894997c2  ci-logs/mt-zh-en.zip" | sha256sum -c -
+          unzip -q -o ci-logs/mt-zh-en.zip -d ci-logs/mt-model
+          test -f ci-logs/mt-model/zh-en/encoder_model_int8.onnx
+          echo "dir=$(pwd)/ci-logs/mt-model/zh-en" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python for the reference
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Generate runner-local reference goldens
+        # Beam search on int8 graphs has near-tie hypotheses whose winner
+        # differs across CPU hosts; the reference must run on the SAME
+        # machine and ORT version (1.20.0) as the Kotlin test. The runner's
+        # bundled python3 (3.14) has no ORT 1.20.0 wheels, hence setup-python.
+        run: |
+          fail() {
+            msg=$(tail -c 1500 "$2" | sed 's/%/%25/g; s/\r/%0D/g; s/\n/%0A/g')
+            echo "::error title=$1::$msg"
+            exit 1
+          }
+          python3 -m pip install --quiet --retries 3 "onnxruntime==1.20.0" sentencepiece > /tmp/pip.log 2>&1 \
+            || fail "Reference pip install failed" /tmp/pip.log
+          python3 scripts/generate-fixtures.py "${{ steps.marian-model.outputs.dir }}" app/src/test/resources/marian_fixtures.json > /tmp/gen.log 2>&1 \
+            || fail "Golden generation failed" /tmp/gen.log
+          tail -3 /tmp/gen.log
+
       - name: Run Rust unit tests
         id: rust-tests
         continue-on-error: true
-        run: cargo test --manifest-path native/Cargo.toml -- --nocapture 2>&1 | tee ci-logs/rust-tests.log
+        run: |
+          set +e
+          # The engine loads ORT dynamically: point it at the host
+          # libonnxruntime.so from the same onnxruntime==1.20.0 install the
+          # goldens were just generated with, and hand the tests the model.
+          export TYS_MODEL_DIR="${{ steps.marian-model.outputs.dir }}"
+          export ORT_DYLIB_PATH="$(python3 -c 'import glob, os, onnxruntime; print(glob.glob(os.path.join(os.path.dirname(onnxruntime.__file__), "capi", "libonnxruntime.so*"))[0])')"
+          export TYS_BENCHMARK_OUTPUT="$(pwd)/ci-logs/marian-benchmark.json"
+          echo "ORT_DYLIB_PATH=$ORT_DYLIB_PATH"
+          cargo test --manifest-path native/Cargo.toml -- --nocapture 2>&1 | tee ci-logs/rust-tests.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then ./scripts/ci-report.sh ci-logs/rust-tests.log "Rust unit tests"; fi
+          exit "$status"
 
       - name: Run Android JVM unit tests
         id: unit-tests
         continue-on-error: true
-        run: ./gradlew --no-daemon --stacktrace --warning-mode all testDebugUnitTest 2>&1 | tee ci-logs/android-unit-tests.log
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace --warning-mode all testDebugUnitTest -Dmarian.model.dir="${{ steps.marian-model.outputs.dir }}" -Dmarian.benchmark.output="$(pwd)/ci-logs/marian-benchmark.json" 2>&1 | tee ci-logs/android-unit-tests.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then ./scripts/ci-report.sh ci-logs/android-unit-tests.log "Android JVM unit tests"; fi
+          exit "$status"
+
+      - name: Publish benchmark summary
+        if: always()
+        run: |
+          if [ -f ci-logs/marian-benchmark.json ]; then
+            python3 <<'PY'
+          import json, pathlib
+          data = json.loads(pathlib.Path("ci-logs/marian-benchmark.json").read_text())
+          keys = ["tokenizerLoadMs", "tokenizeWarmMedianMs", "tokenizeWarmP95Ms", "translatorLoadMs",
+                  "translateColdFirstMs", "translateWarmMedianMs", "translateWarmMaxMs",
+                  "translateWarmEncodeAvgMs", "translateWarmBeamAvgMs", "translateWarmBeamStepsAvg",
+                  "processPeakRssKb", "heapUsedAfterTranslateKb", "ortAvailableProviders",
+                  "nnapiAttempt", "cpuCores", "osArch"]
+          parts = ["%s=%s" % (k, data[k]) for k in keys if k in data]
+          print("::notice title=MarianMT benchmark (CI runner)::" + "; ".join(parts))
+          PY
+          else
+            echo "::notice title=MarianMT benchmark::no report produced (inference tests skipped)"
+          fi
 
       - name: Run Android lint
         id: lint
         continue-on-error: true
-        run: ./gradlew --no-daemon --stacktrace --warning-mode all lintDebug 2>&1 | tee ci-logs/android-lint.log
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace --warning-mode all lintDebug 2>&1 | tee ci-logs/android-lint.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then ./scripts/ci-report.sh ci-logs/android-lint.log "Android lint"; fi
+          exit "$status"
 
       - name: Assemble debug APK
         id: assemble
         continue-on-error: true
-        run: ./gradlew --no-daemon --stacktrace --warning-mode all assembleDebug 2>&1 | tee ci-logs/assemble-debug.log
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace --warning-mode all assembleDebug 2>&1 | tee ci-logs/assemble-debug.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then ./scripts/ci-report.sh ci-logs/assemble-debug.log "Debug APK assembly"; fi
+          exit "$status"
+
+      - name: Prepare KVM for the emulator
+        id: kvm
+        if: steps.assemble.outcome == 'success'
+        run: |
+          id; groups
+          if [ -e /dev/kvm ]; then
+            ls -l /dev/kvm
+            sudo chmod a+rw /dev/kvm || true
+            ls -l /dev/kvm
+          else
+            echo "::warning::/dev/kvm is missing; the emulator will fall back to software acceleration"
+          fi
 
       - name: Run emulator instrumentation tests
         id: instrumentation
         if: steps.assemble.outcome == 'success'
         continue-on-error: true
-        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
-        with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: ./gradlew --no-daemon --stacktrace --warning-mode all connectedDebugAndroidTest 2>&1 | tee ci-logs/android-instrumentation.log
+        # The third-party emulator action fails before its script phase with an
+        # opaque exit code and no readable log, so the emulator is managed here:
+        # every byte of output lands in ci-logs/ where the diagnose step can
+        # surface it through annotations.
+        run: |
+          set +e
+          mkdir -p ci-logs
+          : > ci-logs/android-instrumentation.log
+          log() { echo "$@" | tee -a ci-logs/android-instrumentation.log; }
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          log "== toolchain =="
+          log "sdk: $ANDROID_HOME  java: $(java -version 2>&1 | head -1)"
+          log "== system image =="
+          yes | sdkmanager --licenses > /dev/null 2>&1
+          sdkmanager "system-images;android-35;google_apis;x86_64" 2>&1 | tail -5 | tee -a ci-logs/android-instrumentation.log
+          img_status=${PIPESTATUS[0]}
+          if [ "$img_status" -ne 0 ]; then log "sdkmanager failed with $img_status"; exit 1; fi
+          log "== avd creation =="
+          log "which: sdkmanager=$(command -v sdkmanager || echo MISSING) avdmanager=$(command -v avdmanager || echo MISSING) emulator=$(command -v emulator || echo MISSING) adb=$(command -v adb || echo MISSING)"
+          # Pin one AVD location that BOTH avdmanager and the emulator search.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          sdkmanager --list_installed 2>/dev/null | grep -E "system-images|platform-tools|cmdline-tools" | tee -a ci-logs/android-instrumentation.log
+          echo no | avdmanager create avd -n ci-avd -k "system-images;android-35;google_apis;x86_64" -f 2>&1 | tee -a ci-logs/android-instrumentation.log
+          avd_status=${PIPESTATUS[1]}
+          avd_list=$(avdmanager list avd 2>&1)
+          echo "$avd_list" | tee -a ci-logs/android-instrumentation.log
+          if [ "$avd_status" -ne 0 ] || ! echo "$avd_list" | grep -q "ci-avd"; then
+            log "AVD creation failed (avdmanager exit=$avd_status)"
+            find "$HOME/.android" -maxdepth 4 -type f 2>/dev/null | head -20 | tee -a ci-logs/android-instrumentation.log
+            exit 1
+          fi
+          log "== booting emulator =="
+          emulator -avd ci-avd -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none > ci-logs/emulator.log 2>&1 &
+          emu_pid=$!
+          timeout 300 adb wait-for-device 2>> ci-logs/android-instrumentation.log
+          wait_status=$?
+          if [ "$wait_status" -ne 0 ]; then
+            log "adb wait-for-device failed ($wait_status)"
+            log "env: ANDROID_AVD_HOME=${ANDROID_AVD_HOME:-unset} ANDROID_SDK_HOME=${ANDROID_SDK_HOME:-unset} ANDROID_HOME=${ANDROID_HOME:-unset} HOME=$HOME"
+            avdmanager list avd 2>&1 | tail -15 | tee -a ci-logs/android-instrumentation.log
+            find "$HOME/.android" ${ANDROID_AVD_HOME:+"$ANDROID_AVD_HOME"} 2>/dev/null | head -30 | tee -a ci-logs/android-instrumentation.log
+            tail -c 3000 ci-logs/emulator.log | tee -a ci-logs/android-instrumentation.log
+            exit 1
+          fi
+          booted=0
+          for i in $(seq 1 240); do
+            b=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$b" = "1" ]; then booted=1; break; fi
+            if ! kill -0 "$emu_pid" 2>/dev/null; then break; fi
+            sleep 5
+          done
+          if [ "$booted" != "1" ]; then
+            log "emulator did not finish booting within the 1200s budget"
+            tail -c 3000 ci-logs/emulator.log | tee -a ci-logs/android-instrumentation.log
+            adb devices >> ci-logs/android-instrumentation.log 2>&1
+            kill "$emu_pid" 2>/dev/null
+            exit 1
+          fi
+          log "== boot completed in ~$((i * 5))s; running instrumentation =="
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          ./gradlew --no-daemon --stacktrace --warning-mode all connectedDebugAndroidTest 2>&1 | tee -a ci-logs/android-instrumentation.log
+          status=${PIPESTATUS[0]}
+          log "== instrumentation exit code: $status =="
+          adb emu kill > /dev/null 2>&1
+          kill "$emu_pid" 2>/dev/null
+          if [ "$status" -ne 0 ]; then ./scripts/ci-report.sh ci-logs/android-instrumentation.log "Emulator instrumentation"; fi
+          exit "$status"
+
+      - name: Diagnose instrumentation failure
+        if: always() && steps.instrumentation.outcome == 'failure'
+        shell: bash
+        run: |
+          if [ -f ci-logs/android-instrumentation.log ]; then
+            # The default shell runs with -e; ci-report exits non-zero when it
+            # finds failures, which used to abort this step before the raw tail
+            # annotation could be emitted.
+            ./scripts/ci-report.sh ci-logs/android-instrumentation.log "Emulator instrumentation" || true
+            # Always surface the raw tail: pattern-based excerpts can miss it.
+            tail -c 3500 ci-logs/android-instrumentation.log | sed 's/^/  /' > /tmp/instr-tail.txt
+            {
+              echo "::error title=Emulator instrumentation log tail::"
+              sed 's/%/%25/g; s/\r/%0D/g; s/\n/%0A/g' /tmp/instr-tail.txt
+            }
+          else
+            echo "::error title=Emulator instrumentation::Step failed before the test script ran (emulator boot). /dev/kvm: $(ls -l /dev/kvm 2>&1 || echo missing). KVM accel: $(grep -c -E 'kvm_intel|kvm_amd' /proc/modules 2>/dev/null || echo unknown)."
+            if [ -d "$HOME/.android" ]; then ls -la "$HOME/.android" >&2 || true; fi
+            df -h >&2 || true
+          fi
 
       - name: Collect failure diagnostics
         if: always()
@@ -175,11 +349,11 @@ jobs:
       - name: Summarize checks and fail if any required check failed
         if: always()
         env:
-          RUST_TESTS: ${{ steps.rust-tests.outcome }}
-          JVM_TESTS: ${{ steps.unit-tests.outcome }}
+          RUST_TESTS: ${{ steps['rust-tests'].outcome }}
+          JVM_TESTS: ${{ steps['unit-tests'].outcome }}
           ANDROID_LINT: ${{ steps.lint.outcome }}
           APK_BUILD: ${{ steps.assemble.outcome }}
-          ANDROID_SDK_SETUP: ${{ steps.android-sdk.outcome }}
+          ANDROID_SDK_SETUP: ${{ steps['android-sdk'].outcome }}
           INSTRUMENTATION: ${{ steps.instrumentation.outcome }}
         run: |
           {
@@ -196,6 +370,7 @@ jobs:
             echo 'The debug APK (when assembly succeeds) and diagnostics are uploaded as workflow artifacts for 14 days.'
           } >> "$GITHUB_STEP_SUMMARY"
           if [[ "$RUST_TESTS" != success || "$JVM_TESTS" != success || "$ANDROID_SDK_SETUP" != success || "$ANDROID_LINT" != success || "$APK_BUILD" != success || ( "$INSTRUMENTATION" != success && "$INSTRUMENTATION" != skipped ) ]]; then
+            echo "::error title=Required check failed::Rust tests=$RUST_TESTS; JVM tests=$JVM_TESTS; SDK setup=$ANDROID_SDK_SETUP; lint=$ANDROID_LINT; APK build=$APK_BUILD; instrumentation=$INSTRUMENTATION"
             echo 'One or more required checks failed. Download the create-app-diagnostics artifact and inspect ci-logs/failure-diagnostics.txt and the full task logs.' >&2
             exit 1
           fi

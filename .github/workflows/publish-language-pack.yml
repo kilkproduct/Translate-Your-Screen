@@ -1,0 +1,85 @@
+# Publishes the offline language-pack catalog consumed by PackManager.discover():
+# a GitHub release carrying packs-index.json plus the pack archive it describes.
+#
+# The index `version` is synthesized by scripts/build-pack-index.py with the
+# exact algorithm MarianPack.deriveVersion() runs at install time
+# (MarianPackVersionTest pins the shared vector), so catalog installs pass the
+# "Pack metadata does not match the catalog" check.
+#
+# Trigger by pushing a tag:  git tag packs-v1 && git push origin packs-v1
+name: Publish language pack
+
+on:
+  push:
+    tags:
+      - 'packs-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+
+      - name: Fetch and verify the reference model archive
+        run: |
+          curl -L --fail --retry 3 -o /tmp/mt-zh-en.zip \
+            https://github.com/CN-Miaos/miaoyi-face-models/releases/download/v1.0/mt-zh-en.zip
+          echo "5fed6e1ccf29058586f73b8e7345ebc41acc447310ae207a27a25b38894997c2  /tmp/mt-zh-en.zip" | sha256sum -c -
+
+      - name: Build packs-index.json
+        run: python3 scripts/build-pack-index.py /tmp/mt-zh-en.zip /tmp/packs-index.json
+
+      - name: Announce the index (CI diagnostics channel)
+        run: |
+          INDEX=$(tr -d '\n' < /tmp/packs-index.json)
+          echo "::notice title=packs-index.json::$INDEX"
+
+      - name: Publish (or refresh) the language-pack release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view language-packs-v1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload language-packs-v1 /tmp/mt-zh-en.zip /tmp/packs-index.json \
+              --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit language-packs-v1 --repo "$GITHUB_REPOSITORY" \
+              --prerelease=false --draft=false
+          else
+            gh release create language-packs-v1 /tmp/mt-zh-en.zip /tmp/packs-index.json \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Language packs" \
+              --notes "$(printf '%s\n' \
+                'Offline translation packs for Translate Your Screen.' \
+                '' \
+                'Catalog file: packs-index.json (see docs/language-pack-format.md).' \
+                'Pack: mt-zh-en.zip, source https://github.com/CN-Miaos/miaoyi-face-models/releases/tag/v1.0' \
+                'SHA-256 5fed6e1ccf29058586f73b8e7345ebc41acc447310ae207a27a25b38894997c2.' \
+                'The app verifies the archive digest and per-file digests before activating.')"
+          fi
+          echo "::notice title=release-published::language-packs-v1 refreshed"
+
+      - name: Verify published assets
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/language-packs-v1" > /tmp/release.json
+          python3 - <<'PY'
+          import json
+          release = json.load(open('/tmp/release.json'))
+          assert not release['draft'], 'release must not be a draft'
+          assert not release['prerelease'], 'release must not be a prerelease'
+          names = sorted(a['name'] for a in release['assets'])
+          assert names == ['mt-zh-en.zip', 'packs-index.json'], names
+          index_asset = next(a for a in release['assets'] if a['name'] == 'packs-index.json')
+          zip_asset = next(a for a in release['assets'] if a['name'] == 'mt-zh-en.zip')
+          print('::notice title=assets::' + json.dumps({
+              'index_bytes': index_asset['size'],
+              'zip_bytes': zip_asset['size'],
+              'zip_sha_expected': '5fed6e1ccf29058586f73b8e7345ebc41acc447310ae207a27a25b38894997c2',
+          }))
+          PY

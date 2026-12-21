@@ -9,3 +9,19 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 jni = "=0.21.1"
+# Translation engine: ONNX Runtime bindings with runtime dynamic loading, so
+# the crate links against the libonnxruntime.so the app already ships inside
+# the onnxruntime-android AAR (no bundled copy, no build-time download).
+# Every ort 1.x release was yanked from crates.io (verified against the
+# crates.io-index: 1.13.0 through 1.16.3 all `yanked: true`), so the crate
+# is pinned to the exact tagged source instead — git dependencies ignore
+# crates.io yanks. Tag v1.16.3 == commit 5746c1ff, requests ONNX Runtime
+# C API version 15, which the bundled ORT 1.20 (API 20) satisfies.
+ort = { git = "https://github.com/pykeio/ort", rev = "5746c1ff546b1cfd1d4ba49a1d987dd500b5137f", default-features = false, features = ["load-dynamic"] }
+ndarray = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Legacy wordpiece pack path: NFKC normalization + Unicode punctuation
+# categories, matching java.text.Normalizer / Character.getType.
+unicode-normalization = "0.1"
+unicode-general-category = "0.6"

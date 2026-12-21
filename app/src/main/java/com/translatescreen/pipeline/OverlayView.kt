@@ -29,14 +29,24 @@ internal class OverlayView(context: Context, private val telemetry: PipelineTele
     override fun onDraw(canvas: Canvas) {
         val started = System.nanoTime()
         super.onDraw(canvas)
+        // Capture coordinates are screen-relative; overlay origin may be inset.
+        val origin = IntArray(2)
+        getLocationOnScreen(origin)
+        canvas.save()
+        canvas.translate(-origin[0].toFloat(), -origin[1].toFloat())
         for (layer in layers) {
             if (layer.cleanBackground.isRecycled) continue
             val rect = RectF(layer.bounds)
             canvas.drawBitmap(layer.cleanBackground, null, rect, bitmapPaint)
             drawTranslation(canvas, layer.translatedText, layer.textBounds)
         }
+        canvas.restore()
+        telemetry.onOverlayDrawn()
         telemetry.stage("overlayDraw", (System.nanoTime() - started).coerceAtLeast(0) / 1_000_000)
-        telemetry.update { copy(rendering = if (isHardwareAccelerated) "Hardware-accelerated Android Canvas overlay" else "Software Canvas overlay") }
+        telemetry.update { copy(
+            rendering = if (isHardwareAccelerated) "Hardware-accelerated Android Canvas overlay" else "Software Canvas overlay",
+            overlayOriginX = origin[0], overlayOriginY = origin[1], overlayWidth = width, overlayHeight = height,
+        ) }
     }
 
     private fun drawTranslation(canvas: Canvas, text: String, bounds: Rect) {
@@ -59,9 +69,22 @@ internal class OverlayView(context: Context, private val telemetry: PipelineTele
             textPaint.textSize -= resources.displayMetrics.density
             layout = makeLayout(text, (bounds.width() - horizontalPad * 2).coerceAtLeast(1))
         }
+        val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        // Dark text gets a light scrim; light text gets a dark scrim, so the
+        // contrast target holds over any reconstructed background.
+        scrimPaint.color = if (luminance > .48) Color.argb(217, 245, 247, 247) else Color.argb(230, 12, 14, 14)
+        val scrimPadH = (10f * resources.displayMetrics.density)
+        val scrimPadV = (5f * resources.displayMetrics.density)
+        val scrim = RectF(
+            bounds.left + bounds.width() / 2f - layout.width / 2f - scrimPadH,
+            bounds.top + (bounds.height() - layout.height) / 2f - scrimPadV,
+            bounds.left + bounds.width() / 2f + layout.width / 2f + scrimPadH,
+            bounds.top + (bounds.height() - layout.height) / 2f + layout.height + scrimPadV,
+        )
         val save = canvas.save()
         canvas.clipRect(bounds)
-        canvas.translate(bounds.left + bounds.width() / 2f, bounds.top + (bounds.height() - layout.height) / 2f)
+        canvas.drawRoundRect(scrim, 6f * resources.displayMetrics.density, 6f * resources.displayMetrics.density, scrimPaint)
+        canvas.translate(bounds.left + (bounds.width() - layout.width) / 2f, bounds.top + (bounds.height() - layout.height) / 2f)
         layout.draw(canvas)
         canvas.restoreToCount(save)
     }

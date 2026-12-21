@@ -28,3 +28,7 @@ pack-artifacts/
 *.tflite
 *.pt
 *.safetensors
+__pycache__/
+
+# Assembled deliverable archives (regenerated, never source)
+/*.zip

@@ -1,0 +1,987 @@
+{
+ "config": {
+  "beams": 6,
+  "lengthPenalty": 1.0,
+  "noRepeatNgramSize": 3,
+  "appendSourceEos": true,
+  "referenceOrt": "1.20.0"
+ },
+ "cases": [
+  {
+   "input": "你好世界",
+   "srcPieces": [
+    "▁你好",
+    "世界"
+   ],
+   "srcIds": [
+    5349,
+    907,
+    0
+   ],
+   "output": "You're in the world.",
+   "outputIds": [
+    100,
+    21,
+    129,
+    10,
+    3,
+    426,
+    5
+   ],
+   "outputPieces": [
+    "▁You",
+    "'",
+    "re",
+    "▁in",
+    "▁the",
+    "▁world",
+    "."
+   ],
+   "steps": 55
+  },
+  {
+   "input": "你好",
+   "srcPieces": [
+    "▁你好"
+   ],
+   "srcIds": [
+    5349,
+    0
+   ],
+   "output": "Hello.",
+   "outputIds": [
+    3833,
+    5
+   ],
+   "outputPieces": [
+    "▁Hello",
+    "."
+   ],
+   "steps": 8
+  },
+  {
+   "input": "今天天气很好，我们去公园散步吧。",
+   "srcPieces": [
+    "▁今天",
+    "天气",
+    "很好",
+    ",",
+    "我们",
+    "去",
+    "公园",
+    "散步",
+    "吧",
+    "。"
+   ],
+   "srcIds": [
+    4394,
+    17559,
+    4665,
+    2,
+    230,
+    605,
+    19633,
+    41212,
+    499,
+    9,
+    0
+   ],
+   "output": "It's a nice day. Let's go for a walk in the park.",
+   "outputIds": [
+    82,
+    21,
+    22,
+    12,
+    4492,
+    1062,
+    5,
+    1130,
+    21,
+    22,
+    374,
+    14,
+    12,
+    7771,
+    10,
+    3,
+    24338,
+    5
+   ],
+   "outputPieces": [
+    "▁It",
+    "'",
+    "s",
+    "▁a",
+    "▁nice",
+    "▁day",
+    ".",
+    "▁Let",
+    "'",
+    "s",
+    "▁go",
+    "▁for",
+    "▁a",
+    "▁walk",
+    "▁in",
+    "▁the",
+    "▁park",
+    "."
+   ],
+   "steps": 19
+  },
+  {
+   "input": "这个手机应用可以把屏幕上的中文翻译成英文。",
+   "srcPieces": [
+    "▁这个",
+    "手机",
+    "应用",
+    "可以",
+    "把",
+    "屏幕",
+    "上的",
+    "中文",
+    "翻译成",
+    "英文",
+    "。"
+   ],
+   "srcIds": [
+    3117,
+    15121,
+    4106,
+    385,
+    514,
+    35047,
+    3145,
+    21116,
+    32589,
+    6964,
+    9,
+    0
+   ],
+   "output": "This mobile phone application can be translated into English from Chinese on the screen.",
+   "outputIds": [
+    206,
+    9932,
+    6307,
+    1206,
+    122,
+    32,
+    13418,
+    164,
+    3292,
+    49,
+    6010,
+    18,
+    3,
+    22188,
+    5
+   ],
+   "outputPieces": [
+    "▁This",
+    "▁mobile",
+    "▁phone",
+    "▁application",
+    "▁can",
+    "▁be",
+    "▁translated",
+    "▁into",
+    "▁English",
+    "▁from",
+    "▁Chinese",
+    "▁on",
+    "▁the",
+    "▁screen",
+    "."
+   ],
+   "steps": 16
+  },
+  {
+   "input": "谢谢你的帮助。",
+   "srcPieces": [
+    "▁谢谢你",
+    "的",
+    "帮助",
+    "。"
+   ],
+   "srcIds": [
+    9086,
+    11,
+    995,
+    9,
+    0
+   ],
+   "output": "Thank you for your help.",
+   "outputIds": [
+    2541,
+    37,
+    14,
+    168,
+    721,
+    5
+   ],
+   "outputPieces": [
+    "▁Thank",
+    "▁you",
+    "▁for",
+    "▁your",
+    "▁help",
+    "."
+   ],
+   "steps": 8
+  },
+  {
+   "input": "请问洗手间在哪里？",
+   "srcPieces": [
+    "▁请问",
+    "洗",
+    "手",
+    "间",
+    "在哪里",
+    "?"
+   ],
+   "srcIds": [
+    36989,
+    7471,
+    1211,
+    2147,
+    7430,
+    23,
+    0
+   ],
+   "output": "Where's the bathroom, please?",
+   "outputIds": [
+    1440,
+    21,
+    22,
+    3,
+    25174,
+    2,
+    2185,
+    23
+   ],
+   "outputPieces": [
+    "▁Where",
+    "'",
+    "s",
+    "▁the",
+    "▁bathroom",
+    ",",
+    "▁please",
+    "?"
+   ],
+   "steps": 16
+  },
+  {
+   "input": "打开设置，然后选择语言。",
+   "srcPieces": [
+    "▁打开",
+    "设置",
+    ",",
+    "然后",
+    "选择",
+    "语言",
+    "。"
+   ],
+   "srcIds": [
+    27082,
+    6697,
+    2,
+    4453,
+    1507,
+    3415,
+    9,
+    0
+   ],
+   "output": "Opens the settings and then selects the language.",
+   "outputIds": [
+    4594,
+    22,
+    3,
+    14476,
+    6,
+    788,
+    15932,
+    22,
+    3,
+    2650,
+    5
+   ],
+   "outputPieces": [
+    "▁Open",
+    "s",
+    "▁the",
+    "▁settings",
+    "▁and",
+    "▁then",
+    "▁select",
+    "s",
+    "▁the",
+    "▁language",
+    "."
+   ],
+   "steps": 13
+  },
+  {
+   "input": "我是一名学生，正在学习中文和英文。",
+   "srcPieces": [
+    "▁我是",
+    "一名",
+    "学生",
+    ",",
+    "正在",
+    "学习",
+    "中文",
+    "和",
+    "英文",
+    "。"
+   ],
+   "srcIds": [
+    2667,
+    2265,
+    3264,
+    2,
+    729,
+    2886,
+    21116,
+    16,
+    6964,
+    9,
+    0
+   ],
+   "output": "I am a student studying Chinese and English.",
+   "outputIds": [
+    26,
+    1224,
+    12,
+    12844,
+    19755,
+    6010,
+    6,
+    3292,
+    5
+   ],
+   "outputPieces": [
+    "▁I",
+    "▁am",
+    "▁a",
+    "▁student",
+    "▁studying",
+    "▁Chinese",
+    "▁and",
+    "▁English",
+    "."
+   ],
+   "steps": 10
+  },
+  {
+   "input": "现在是下午三点二十分。",
+   "srcPieces": [
+    "▁现在是",
+    "下午",
+    "三",
+    "点",
+    "二",
+    "十分",
+    "。"
+   ],
+   "srcIds": [
+    29694,
+    4731,
+    1222,
+    1005,
+    1234,
+    3212,
+    9,
+    0
+   ],
+   "output": "It's 3:20 p.m.",
+   "outputIds": [
+    82,
+    21,
+    22,
+    21296,
+    434,
+    804,
+    5,
+    97,
+    5
+   ],
+   "outputPieces": [
+    "▁It",
+    "'",
+    "s",
+    "▁3:",
+    "20",
+    "▁p",
+    ".",
+    "m",
+    "."
+   ],
+   "steps": 12
+  },
+  {
+   "input": "她每天早上七点起床跑步。",
+   "srcPieces": [
+    "▁她",
+    "每天",
+    "早上",
+    "七",
+    "点",
+    "起床",
+    "跑",
+    "步",
+    "。"
+   ],
+   "srcIds": [
+    609,
+    5840,
+    14022,
+    4647,
+    1005,
+    36804,
+    4795,
+    6375,
+    9,
+    0
+   ],
+   "output": "She gets up every morning at 7:00 to run.",
+   "outputIds": [
+    620,
+    8675,
+    187,
+    1192,
+    3937,
+    46,
+    56429,
+    8,
+    3513,
+    5
+   ],
+   "outputPieces": [
+    "▁She",
+    "▁gets",
+    "▁up",
+    "▁every",
+    "▁morning",
+    "▁at",
+    "▁7:00",
+    "▁to",
+    "▁run",
+    "."
+   ],
+   "steps": 12
+  },
+  {
+   "input": "这本书比那本书有趣得多。",
+   "srcPieces": [
+    "▁",
+    "这本书",
+    "比",
+    "那",
+    "本",
+    "书",
+    "有趣",
+    "得多",
+    "。"
+   ],
+   "srcIds": [
+    7,
+    46998,
+    850,
+    1095,
+    836,
+    2284,
+    22533,
+    12605,
+    9,
+    0
+   ],
+   "output": "This book is much more interesting than that one.",
+   "outputIds": [
+    206,
+    6921,
+    30,
+    954,
+    152,
+    11448,
+    296,
+    19,
+    139,
+    5
+   ],
+   "outputPieces": [
+    "▁This",
+    "▁book",
+    "▁is",
+    "▁much",
+    "▁more",
+    "▁interesting",
+    "▁than",
+    "▁that",
+    "▁one",
+    "."
+   ],
+   "steps": 11
+  },
+  {
+   "input": "你能帮我拍张照片吗？",
+   "srcPieces": [
+    "▁你能",
+    "帮我",
+    "拍",
+    "张照片",
+    "吗",
+    "?"
+   ],
+   "srcIds": [
+    8212,
+    9307,
+    6925,
+    44373,
+    338,
+    23,
+    0
+   ],
+   "output": "Can you take a picture of me?",
+   "outputIds": [
+    2210,
+    37,
+    237,
+    12,
+    7793,
+    4,
+    105,
+    23
+   ],
+   "outputPieces": [
+    "▁Can",
+    "▁you",
+    "▁take",
+    "▁a",
+    "▁picture",
+    "▁of",
+    "▁me",
+    "?"
+   ],
+   "steps": 9
+  },
+  {
+   "input": "地铁站在哪里？我想去机场。",
+   "srcPieces": [
+    "▁",
+    "地",
+    "铁",
+    "站",
+    "在哪里",
+    "?",
+    "我想",
+    "去",
+    "机场",
+    "。"
+   ],
+   "srcIds": [
+    7,
+    241,
+    8648,
+    2936,
+    7430,
+    23,
+    5454,
+    605,
+    7450,
+    9,
+    0
+   ],
+   "output": "Where's the subway station? I want to go to the airport.",
+   "outputIds": [
+    1440,
+    21,
+    22,
+    3,
+    52077,
+    6546,
+    23,
+    26,
+    489,
+    8,
+    374,
+    8,
+    3,
+    12554,
+    5
+   ],
+   "outputPieces": [
+    "▁Where",
+    "'",
+    "s",
+    "▁the",
+    "▁subway",
+    "▁station",
+    "?",
+    "▁I",
+    "▁want",
+    "▁to",
+    "▁go",
+    "▁to",
+    "▁the",
+    "▁airport",
+    "."
+   ],
+   "steps": 18
+  },
+  {
+   "input": "请注意，前方道路施工，请绕行。",
+   "srcPieces": [
+    "▁请",
+    "注意",
+    ",",
+    "前",
+    "方",
+    "道路",
+    "施工",
+    ",",
+    "请",
+    "绕",
+    "行",
+    "。"
+   ],
+   "srcIds": [
+    1307,
+    1489,
+    2,
+    627,
+    1542,
+    6651,
+    21815,
+    2,
+    965,
+    20680,
+    1699,
+    9,
+    0
+   ],
+   "output": "Please note that the road ahead is under construction and will be bypassed.",
+   "outputIds": [
+    1873,
+    711,
+    19,
+    3,
+    3496,
+    5414,
+    30,
+    111,
+    3150,
+    6,
+    73,
+    32,
+    44694,
+    250,
+    5
+   ],
+   "outputPieces": [
+    "▁Please",
+    "▁note",
+    "▁that",
+    "▁the",
+    "▁road",
+    "▁ahead",
+    "▁is",
+    "▁under",
+    "▁construction",
+    "▁and",
+    "▁will",
+    "▁be",
+    "▁bypass",
+    "ed",
+    "."
+   ],
+   "steps": 18
+  },
+  {
+   "input": "登录成功，欢迎回来！",
+   "srcPieces": [
+    "▁",
+    "登录",
+    "成功",
+    ",",
+    "欢迎",
+    "回来",
+    "!"
+   ],
+   "srcIds": [
+    7,
+    42736,
+    2585,
+    2,
+    1537,
+    4287,
+    48,
+    0
+   ],
+   "output": "It's a good login. Welcome back!",
+   "outputIds": [
+    82,
+    21,
+    22,
+    12,
+    472,
+    20493,
+    748,
+    5,
+    12904,
+    612,
+    48
+   ],
+   "outputPieces": [
+    "▁It",
+    "'",
+    "s",
+    "▁a",
+    "▁good",
+    "▁log",
+    "in",
+    ".",
+    "▁Welcome",
+    "▁back",
+    "!"
+   ],
+   "steps": 12
+  },
+  {
+   "input": "价格是多少？可以便宜一点吗？",
+   "srcPieces": [
+    "▁",
+    "价格",
+    "是",
+    "多少",
+    "?",
+    "可以",
+    "便宜",
+    "一点",
+    "吗",
+    "?"
+   ],
+   "srcIds": [
+    7,
+    4205,
+    69,
+    5867,
+    23,
+    385,
+    27084,
+    4648,
+    338,
+    23,
+    0
+   ],
+   "output": "What's the price? Can it be cheaper?",
+   "outputIds": [
+    201,
+    21,
+    22,
+    3,
+    4706,
+    23,
+    2210,
+    39,
+    32,
+    46564,
+    23
+   ],
+   "outputPieces": [
+    "▁What",
+    "'",
+    "s",
+    "▁the",
+    "▁price",
+    "?",
+    "▁Can",
+    "▁it",
+    "▁be",
+    "▁cheaper",
+    "?"
+   ],
+   "steps": 12
+  },
+  {
+   "input": "明天上午十点开会，请准时参加。",
+   "srcPieces": [
+    "▁明天",
+    "上午",
+    "十",
+    "点",
+    "开会",
+    ",",
+    "请",
+    "准时",
+    "参加",
+    "。"
+   ],
+   "srcIds": [
+    12521,
+    7956,
+    5537,
+    1005,
+    7749,
+    2,
+    965,
+    40911,
+    702,
+    9,
+    0
+   ],
+   "output": "Tomorrow, at 10 a.m., please attend.",
+   "outputIds": [
+    26564,
+    2,
+    46,
+    473,
+    12,
+    5,
+    97,
+    5,
+    2,
+    2185,
+    5295,
+    5
+   ],
+   "outputPieces": [
+    "▁Tomorrow",
+    ",",
+    "▁at",
+    "▁10",
+    "▁a",
+    ".",
+    "m",
+    ".",
+    ",",
+    "▁please",
+    "▁attend",
+    "."
+   ],
+   "steps": 13
+  },
+  {
+   "input": "地铁在哪里？",
+   "srcPieces": [
+    "▁",
+    "地",
+    "铁",
+    "在哪里",
+    "?"
+   ],
+   "srcIds": [
+    7,
+    241,
+    8648,
+    7430,
+    23,
+    0
+   ],
+   "output": "Where's the subway?",
+   "outputIds": [
+    1440,
+    21,
+    22,
+    3,
+    52077,
+    23
+   ],
+   "outputPieces": [
+    "▁Where",
+    "'",
+    "s",
+    "▁the",
+    "▁subway",
+    "?"
+   ],
+   "steps": 8
+  },
+  {
+   "input": "这是一本有趣的书。",
+   "srcPieces": [
+    "▁这是",
+    "一本",
+    "有趣的",
+    "书",
+    "。"
+   ],
+   "srcIds": [
+    1719,
+    16863,
+    25790,
+    2284,
+    9,
+    0
+   ],
+   "output": "It's an interesting book.",
+   "outputIds": [
+    82,
+    21,
+    22,
+    57,
+    11448,
+    6921,
+    5
+   ],
+   "outputPieces": [
+    "▁It",
+    "'",
+    "s",
+    "▁an",
+    "▁interesting",
+    "▁book",
+    "."
+   ],
+   "steps": 8
+  },
+  {
+   "input": "我饿了，想吃面条。",
+   "srcPieces": [
+    "▁我",
+    "饿了",
+    ",",
+    "想",
+    "吃",
+    "面",
+    "条",
+    "。"
+   ],
+   "srcIds": [
+    103,
+    39949,
+    2,
+    930,
+    2311,
+    2119,
+    234,
+    9,
+    0
+   ],
+   "output": "I'm hungry. I want noodles.",
+   "outputIds": [
+    26,
+    21,
+    97,
+    16530,
+    5,
+    26,
+    489,
+    56860,
+    5
+   ],
+   "outputPieces": [
+    "▁I",
+    "'",
+    "m",
+    "▁hungry",
+    ".",
+    "▁I",
+    "▁want",
+    "▁noodles",
+    "."
+   ],
+   "steps": 10
+  }
+ ]
+}

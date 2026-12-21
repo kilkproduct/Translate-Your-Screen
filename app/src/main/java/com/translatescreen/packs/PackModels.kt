@@ -85,10 +85,18 @@ internal data class InstalledPack(
     }
 }
 
-data class PackStatus(val id: String, val source: String, val target: String, val version: String, val storageBytes: Long)
+data class PackStatus(
+    val id: String,
+    val source: String,
+    val target: String,
+    val version: String,
+    val storageBytes: Long,
+    val format: String = "tys-causal-wordpiece-onnx-v1",
+    val displayName: String? = null,
+)
 
-private fun validId(id: String) = id.matches(Regex("[a-z0-9][a-z0-9-]{1,63}"))
-private fun validPair(source: String, target: String) = "$source-$target" in setOf("zh-en", "en-zh", "es-zh")
+internal fun validId(id: String) = id.matches(Regex("[a-z0-9][a-z0-9-]{1,63}"))
+internal fun validPair(source: String, target: String) = "$source-$target" in setOf("zh-en", "en-zh", "es-zh")
 private fun isReleaseHost(address: String): Boolean = runCatching {
     val uri = java.net.URI(address)
     val host = uri.host ?: return@runCatching false
