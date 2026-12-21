@@ -568,6 +568,12 @@ impl MarianEngine {
                 }
             }
 
+            // Only the best num_beams finished hypotheses are relevant to the
+            // stopping bound. Keeping every low-scoring completion makes the
+            // bound progressively worse and can run all 160 steps for a short
+            // input even when an excellent translation finished much earlier.
+            retain_best_finished(&mut finished_scores, &mut finished_seqs, self.num_beams);
+
             // next running beams: drop stopped candidates, keep up to num_beams
             let mut keep: Vec<usize> = Vec::with_capacity(self.num_beams);
             for (j, stopped) in hits_stop.iter().enumerate() {
@@ -604,7 +610,7 @@ impl MarianEngine {
             steps += 1;
 
             // early-stopping heuristic (early_stopping=False)
-            if !finished_scores.is_empty() {
+            if finished_scores.len() >= self.num_beams {
                 let gen_len = (cur_len - prompt_len).max(1) as f64;
                 let mut best_running = f64::NEG_INFINITY;
                 for &r in &running {
@@ -756,6 +762,17 @@ fn read_logits(value: &Value) -> Result<Vec<Vec<f32>>, String> {
     Ok(rows)
 }
 
+/// Keep the best completed hypotheses and their sequences in matching order.
+fn retain_best_finished(scores: &mut Vec<f64>, sequences: &mut Vec<Vec<i32>>, limit: usize) {
+    debug_assert_eq!(scores.len(), sequences.len());
+    while scores.len() > limit {
+        let worst = scores.iter().enumerate().min_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(index, _)| index).expect("nonempty finished hypotheses");
+        scores.remove(worst);
+        sequences.remove(worst);
+    }
+}
+
 /// Numerically stable log-softmax with the reference's NaN-skipping max.
 fn log_softmax(row: &[f32]) -> Vec<f64> {
     let mut out = vec![0f64; row.len()];
@@ -824,6 +841,15 @@ fn top_k(log_probs: &[Vec<f64>], running: &[f64], k: usize) -> Vec<Candidate> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finished_hypotheses_keep_only_best_scores_and_matching_sequences() {
+        let mut scores = vec![-2.0, -0.5, -5.0, -1.0];
+        let mut sequences = vec![vec![2], vec![5], vec![50], vec![10]];
+        retain_best_finished(&mut scores, &mut sequences, 2);
+        assert_eq!(scores, vec![-0.5, -1.0]);
+        assert_eq!(sequences, vec![vec![5], vec![10]]);
+    }
 
     #[test]
     fn log_softmax_is_stable_and_normalized() {

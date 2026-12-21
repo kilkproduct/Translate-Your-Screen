@@ -38,7 +38,7 @@ internal class FrameProcessor(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 256
     }
 
-    suspend fun process(frame: Bitmap, generation: Long) {
+    suspend fun process(frame: Bitmap, generation: Long, excludedControls: Rect? = null) {
         val coroutineContext = currentCoroutineContext()
         coroutineContext.ensureActive()
         val started = System.nanoTime()
@@ -49,6 +49,7 @@ internal class FrameProcessor(
         telemetry.beginStep(DiagnosticStep.CHANGE_DETECTION)
         val dirtyStart = System.nanoTime()
         val old = previousFrame
+        val dimensionsChanged = previousWidth != width || previousHeight != height
         val changed = if (old == null || previousWidth != width || previousHeight != height) {
             pendingRegions.clear()
             listOf(Rect(0, 0, width, height))
@@ -61,10 +62,15 @@ internal class FrameProcessor(
         telemetry.endStep()
         telemetry.stage("changeDetection", elapsedMs(dirtyStart))
         telemetry.update { copy(changeDetection = "Active; ${dirty.size} changed regions") }
-        if (dirty.isEmpty()) { telemetry.onFrameProcessed(); telemetry.update { copy(endToEndMs = elapsedMs(started)) }; return }
+        if (dirty.isEmpty()) {
+            val covered = visible.filterValues { excludedControls != null && Rect.intersects(it.textBounds, excludedControls) }.keys.toList()
+            covered.forEach { visible.remove(it) }
+            if (covered.isNotEmpty()) publish(visible.values.toList(), generation)
+            telemetry.onFrameProcessed(); telemetry.update { copy(endToEndMs = elapsedMs(started)) }; return
+        }
         // Remove genuinely changed content immediately, before OCR or a slow
         // inference. Retry-only crops must not erase already published neighbours.
-        val stale = visible.filterValues { layer -> changed.any { Rect.intersects(layer.bounds, it) } }.keys.toList()
+        val stale = visible.filterValues { layer -> old == null || dimensionsChanged || (changed.any { Rect.intersects(layer.textBounds, it) } && RegionChange.hasChanged(current, old, width, height, layer.textBounds.left, layer.textBounds.top, layer.textBounds.right, layer.textBounds.bottom)) || (excludedControls != null && Rect.intersects(layer.textBounds, excludedControls)) }.keys.toList()
         stale.forEach { visible.remove(it) }
         if (stale.isNotEmpty()) publish(visible.values.toList(), generation)
         val roi = normalizeRegions(dirty, width, height)
@@ -90,19 +96,17 @@ internal class FrameProcessor(
                 if (result.textBlocks.isEmpty()) {
                     telemetry.update { copy(ocrEmptyResults = ocrEmptyResults + 1) }
                 }
-                for (block in result.textBlocks) {
+                for (unit in result.textBlocks.flatMap { units(it) }) {
                     coroutineContext.ensureActive()
-                    val blockBox = block.boundingBox ?: continue
+                    val blockBox = unit.bounds
                     val global = Rect(blockBox).apply { offset(area.left, area.top); intersect(0, 0, width, height) }
                     if (global.isEmpty) continue
-                    if (block.text.isBlank()) {
+                    if (excludedControls != null && Rect.intersects(global, excludedControls)) continue
+                    if (unit.text.isBlank()) {
                         telemetry.update { copy(ocrEmptyResults = ocrEmptyResults + 1) }
                         continue
                     }
-                    // Chinese OCR can also return Latin app UI and numbers.
-                    // Do not feed those into a Chinese-to-English model.
-                    if (source == "zh" && !block.text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }) continue
-                    val key = "$source\u0000$target\u0000${block.text.trim()}"
+                    val key = "$source\u0000$target\u0000${unit.text.trim()}"
                     val cachedTranslation = translationCache[key]
                     if (cachedTranslation == null && inferenceStarted) {
                         // Retry using a fresh frame, so one slow model call cannot
@@ -121,7 +125,7 @@ internal class FrameProcessor(
                         telemetry.beginStep(DiagnosticStep.TRANSLATION)
                         val translationStart = System.nanoTime()
                         telemetry.update { copy(translation = "Running local inference") }
-                        try { translator.translate(source, target, block.text.trim()) { coroutineContext.ensureActive() }.also { if (it.isNotBlank()) translationCache[key] = it; telemetry.endStep() } }
+                        try { translator.translate(source, target, unit.text.trim()) { coroutineContext.ensureActive() }.also { if (it.isNotBlank()) translationCache[key] = it; telemetry.endStep() } }
                         catch (error: kotlinx.coroutines.CancellationException) { telemetry.endStep(false, error); throw error }
                         catch (error: Exception) {
                             telemetry.endStep(false, error)
@@ -140,6 +144,9 @@ internal class FrameProcessor(
                         telemetry.update { copy(blankTranslations = blankTranslations + 1) }
                         continue
                     }
+                    // A broad dirty crop can include a stable cached label. Its
+                    // existing layer already has the right text and geometry.
+                    if (cachedTranslation != null && visible.values.any { it.textBounds == global && it.translatedText == translated }) continue
                     telemetry.update {
                         copy(
                             translation = "Local ONNX model · ${translator.activeBackend}",
@@ -149,7 +156,7 @@ internal class FrameProcessor(
                     }
                     telemetry.beginStep(DiagnosticStep.RECONSTRUCTION)
                     val reconstructionStart = System.nanoTime()
-                    val reconstructed = reconstruct(frame, area, block, global)
+                    val reconstructed = reconstruct(frame, area, unit, global)
                     telemetry.endStep(reconstructed != null)
                     reconstructionNanos += System.nanoTime() - reconstructionStart
                     if (reconstructed == null) {
@@ -197,7 +204,38 @@ internal class FrameProcessor(
         return bounds.asList().chunked(4).filter { it.size == 4 }.map { Rect(it[0], it[1], it[2], it[3]) }
     }
 
-    private fun reconstruct(frame: Bitmap, area: Rect, block: Text.TextBlock, blockBounds: Rect): Pair<Bitmap, Rect>? {
+    private data class OcrUnit(val text: String, val bounds: Rect, val masks: List<Rect>)
+
+    // Use consecutive Han-only OCR elements, not whole mixed-language blocks.
+    // English-only elements are neither sent to the model nor painted over.
+    private fun units(block: Text.TextBlock): List<OcrUnit> = block.lines.flatMap { line ->
+        if (source != "zh") {
+            val box = line.boundingBox
+            if (box == null || line.text.isBlank()) emptyList() else listOf(OcrUnit(line.text, Rect(box), listOf(Rect(box))))
+        } else {
+            val out = mutableListOf<OcrUnit>()
+            var text = StringBuilder()
+            var bounds: Rect? = null
+            var masks = mutableListOf<Rect>()
+            fun flush() {
+                val box = bounds
+                if (box != null) out.add(OcrUnit(text.toString(), box, masks.toList()))
+                text = StringBuilder(); bounds = null; masks = mutableListOf()
+            }
+            for (element in line.elements) {
+                val box = element.boundingBox
+                if (box == null || !ChineseTextFilter.isHanOnlyUnit(element.text)) { flush(); continue }
+                text.append(element.text)
+                val currentBounds = bounds
+                if (currentBounds == null) bounds = Rect(box) else currentBounds.union(box)
+                masks.add(Rect(box))
+            }
+            flush()
+            out
+        }
+    }
+
+    private fun reconstruct(frame: Bitmap, area: Rect, unit: OcrUnit, blockBounds: Rect): Pair<Bitmap, Rect>? {
         val padding = max(20, min(blockBounds.height(), 48))
         val box = Rect(blockBounds).apply { inset(-padding, -padding); intersect(0, 0, frame.width, frame.height) }
         if (box.isEmpty) return null
@@ -207,8 +245,7 @@ internal class FrameProcessor(
         val rgba = ByteArray(bitmap.byteCount)
         bitmap.copyPixelsToBuffer(ByteBuffer.wrap(rgba))
         val mask = ByteArray(box.width() * box.height())
-        for (line in block.lines) {
-            val lineBox = line.boundingBox ?: continue
+        for (lineBox in unit.masks) {
             val global = Rect(lineBox).apply { offset(area.left, area.top); inset(-2, -2); intersect(box) }
             if (global.isEmpty) continue
             for (y in global.top - box.top until global.bottom - box.top) {
@@ -244,7 +281,11 @@ internal class FrameProcessor(
             bitmap.setPixels(pixels, 0, box.width(), 0, 0, box.width(), box.height())
             telemetry.update { copy(reconstructionFallbacks = reconstructionFallbacks + 1) }
         }
-        return bitmap to box
+        // Only paint the source text rectangle; the padding was needed for
+        // reconstruction sampling and must not cover adjacent controls/labels.
+        val result = Bitmap.createBitmap(bitmap, blockBounds.left - box.left, blockBounds.top - box.top, blockBounds.width(), blockBounds.height())
+        if (result !== bitmap) bitmap.recycle()
+        return result to Rect(blockBounds)
     }
 
     private fun normalizeRegions(input: List<Rect>, width: Int, height: Int): List<Rect> {

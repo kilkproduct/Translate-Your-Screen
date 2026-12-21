@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
 import android.hardware.display.VirtualDisplay
@@ -77,6 +78,7 @@ class ScreenTranslationService : Service() {
     private var worker: HandlerThread? = null
     private var overlay: OverlayView? = null
     private var floatingMenu: LinearLayout? = null
+    @Volatile private var excludedControlBounds: Rect? = null
     @Volatile private var translationEnabled = true
     private var menuTicker: Runnable? = null
     private var menuParams: WindowManager.LayoutParams? = null
@@ -254,7 +256,7 @@ class ScreenTranslationService : Service() {
                     processorGeneration = generation
                 }
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                activeProcessor.process(bitmap, generation)
+                activeProcessor.process(bitmap, generation, excludedControlBounds?.let { Rect(it) })
                 telemetry.endStep()
             }
             catch (error: CancellationException) { telemetry.endStep(false, error); throw error }
@@ -355,6 +357,15 @@ class ScreenTranslationService : Service() {
         params.x = params.x.coerceIn(margin, (metrics.widthPixels - viewWidth - margin).coerceAtLeast(margin))
         params.y = params.y.coerceIn(margin, (metrics.heightPixels - viewHeight - margin).coerceAtLeast(margin))
         windowManager?.updateViewLayout(view, params)
+        view.post { updateControlBounds(view) }
+    }
+
+    private fun updateControlBounds(view: View) {
+        if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) return
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        val padding = (4 * resources.displayMetrics.density).toInt()
+        excludedControlBounds = Rect(location[0] - padding, location[1] - padding, location[0] + view.width + padding, location[1] + view.height + padding)
     }
 
     private fun addFloatingMenu() {
@@ -396,12 +407,14 @@ class ScreenTranslationService : Service() {
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_SECURE,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START; x = (width - dp(60)).coerceAtLeast(dp(8)); y = dp(100) }
         menuParams = params
         manager.addView(root, params)
         floatingMenu = root
+        root.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> updateControlBounds(view) }
+        root.post { updateControlBounds(root) }
         bubble.setOnClickListener {
             panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             bubble.contentDescription = if (panel.visibility == View.VISIBLE) "Collapse translation controls" else "Translation controls; drag to move"
@@ -473,7 +486,7 @@ class ScreenTranslationService : Service() {
         app?.telemetry?.transitionSession(SessionState.STOPPING)
         app?.telemetry?.sessionStopped()
         menuTicker?.let { mainHandler.removeCallbacks(it) }; menuTicker = null
-        floatingMenu?.let { runCatching { windowManager?.removeView(it) } }; floatingMenu = null; menuParams = null
+        floatingMenu?.let { runCatching { windowManager?.removeView(it) } }; floatingMenu = null; menuParams = null; excludedControlBounds = null
         app?.telemetry?.update { copy(capture = "Stopped", changeDetection = "Stopped", textDetection = "Stopped", recognition = "Stopped", translation = "Stopped", reconstruction = "Stopped", rendering = "Stopped", activeBackend = "Not running") }
         val pendingCompletion = synchronized(frameLock) {
             acceptingFrames = false

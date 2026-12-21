@@ -29,12 +29,18 @@ internal class OverlayView(context: Context, private val telemetry: PipelineTele
     override fun onDraw(canvas: Canvas) {
         val started = System.nanoTime()
         super.onDraw(canvas)
+        // Capture coordinates are screen-relative; overlay origin may be inset.
+        val origin = IntArray(2)
+        getLocationOnScreen(origin)
+        canvas.save()
+        canvas.translate(-origin[0].toFloat(), -origin[1].toFloat())
         for (layer in layers) {
             if (layer.cleanBackground.isRecycled) continue
             val rect = RectF(layer.bounds)
             canvas.drawBitmap(layer.cleanBackground, null, rect, bitmapPaint)
             drawTranslation(canvas, layer.translatedText, layer.textBounds)
         }
+        canvas.restore()
         telemetry.onOverlayDrawn()
         telemetry.stage("overlayDraw", (System.nanoTime() - started).coerceAtLeast(0) / 1_000_000)
         telemetry.update { copy(rendering = if (isHardwareAccelerated) "Hardware-accelerated Android Canvas overlay" else "Software Canvas overlay") }
