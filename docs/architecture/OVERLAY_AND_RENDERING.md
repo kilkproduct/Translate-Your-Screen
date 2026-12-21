@@ -1,0 +1,7 @@
+# Overlay and rendering
+
+`ScreenTranslationService.addOverlay` creates a full-screen nonfocusable, non-touchable application overlay; Android 12+ caps window opacity to the reported touch-through limit (at most 0.8). `OverlayView` composites a locally reconstructed bitmap and `StaticLayout` English text at block coordinates. It does not modify another app's framebuffer and cannot guarantee full opacity or pixel-perfect alignment. Status bars, system insets, partial-app projection and OEM display composition can affect correspondence and need device validation.
+
+ML Kit line rectangles define masks; Rust diffusion propagates neighboring pixel colors into the mask. Dense or excessive masks fall back to a flat estimate of unmasked border pixels; no semantic inpainting exists. Illustrated backgrounds, long output, clipped regions and multiple overlapping blocks may look poor. The renderer fits text into up to three lines and clips to block bounds; it does not guarantee that longer translations fit or adjacent blocks do not overlap.
+
+A separate touchable `TYPE_APPLICATION_OVERLAY` provides a collapsed draggable bubble, touch-slop distinction, boundary clamping, an expandable panel, pause/resume, open-app and stop. It captures touches only within its own window; the underlying display receives other input subject to platform overlay rules. See lifecycle and permissions below. Menus and the translation layer are removed when service resources stop. The control has not been validated on every rotation, display size or OEM device.

@@ -67,6 +67,12 @@ class PipelineTelemetry {
         history.currentStep(), history.currentElapsedMs(now()), history.snapshot()
     )
 
+    @Synchronized fun transitionSession(next: SessionState): Boolean {
+        if (!mutable.value.sessionState.canTransitionTo(next)) return false
+        update { copy(sessionState = next) }
+        return true
+    }
+
     fun sampleMemory() { update { this } }
 
     /** Forces a rate refresh with no other state change (periodic tick while a session runs). */
@@ -85,6 +91,7 @@ class PipelineTelemetry {
         update {
             copy(
                 sessionActive = true,
+                sessionState = SessionState.ACTIVE,
                 lastError = null,
                 framesCaptured = 0,
                 framesProcessed = 0,
@@ -92,6 +99,8 @@ class PipelineTelemetry {
                 framesPaused = 0,
                 regionsDetected = 0,
                 deferredBlocks = 0,
+                cacheHits = 0,
+                cacheMisses = 0,
                 ocrEmptyResults = 0,
                 blankTranslations = 0,
                 translationErrors = 0,
@@ -111,7 +120,7 @@ class PipelineTelemetry {
     @Synchronized fun sessionStopped() {
         history.finish(DiagnosticOutcome.FAILED, now())
         captureRate.reset(); processRate.reset(); ocrRate.reset(); translationRate.reset(); overlayRate.reset()
-        update { copy(sessionActive = false) }
+        update { copy(sessionActive = false, sessionState = if (sessionState == SessionState.ERROR) SessionState.ERROR else SessionState.STOPPED) }
     }
 
     // ---- event feeds (one call per real event) -----------------------------
@@ -158,12 +167,15 @@ data class DiagnosticsSnapshot(
     val acceleratorAvailability: String = "Not probed",
     val lastError: String? = null,
     val sessionActive: Boolean = false,
+    val sessionState: SessionState = SessionState.STOPPED,
     val framesCaptured: Long = 0,
     val framesProcessed: Long = 0,
     val framesDropped: Long = 0,
     val framesPaused: Long = 0,
     val regionsDetected: Long = 0,
     val deferredBlocks: Long = 0,
+    val cacheHits: Long = 0,
+    val cacheMisses: Long = 0,
     val ocrEmptyResults: Long = 0,
     val blankTranslations: Long = 0,
     val translationErrors: Long = 0,

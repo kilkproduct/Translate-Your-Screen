@@ -35,6 +35,7 @@ import android.widget.Button
 import android.graphics.Color
 import androidx.core.app.NotificationCompat
 import com.translatescreen.TysApplication
+import com.translatescreen.pipeline.SessionState
 import com.translatescreen.pipeline.DiagnosticStep
 import com.translatescreen.pipeline.FrameProcessor
 import com.translatescreen.pipeline.OverlayView
@@ -111,13 +112,22 @@ class ScreenTranslationService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_STOP) {
+            (application as TysApplication).telemetry.transitionSession(SessionState.STOPPING)
+            stopSelf(); return START_NOT_STICKY
+        }
         if (projection != null) return START_STICKY
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         @Suppress("DEPRECATION")
         val data = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java)
             else intent?.getParcelableExtra(EXTRA_PROJECTION_DATA)
-        if (resultCode == 0 || data == null) { stopSelf(); return START_NOT_STICKY }
+        if (resultCode == 0 || data == null) {
+            val telemetry = (application as TysApplication).telemetry
+            telemetry.transitionSession(SessionState.ERROR)
+            telemetry.update { copy(lastError = "Screen-capture consent is required", capture = "Error") }
+            stopSelf(); return START_NOT_STICKY
+        }
+        (application as TysApplication).telemetry.transitionSession(SessionState.STARTING)
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
             else startForeground(NOTIFICATION_ID, buildNotification())
@@ -126,6 +136,7 @@ class ScreenTranslationService : Service() {
             projection?.registerCallback(projectionCallback, Handler(worker!!.looper))
             startCapture()
         } catch (error: Exception) {
+            (application as TysApplication).telemetry.transitionSession(SessionState.ERROR)
             (application as TysApplication).telemetry.update { copy(lastError = "Screen capture could not start: ${(error.message ?: error.javaClass.simpleName).take(120)}", capture = "Error") }
             stopSelf()
         }
@@ -156,13 +167,13 @@ class ScreenTranslationService : Service() {
         }
         addOverlay()
         addFloatingMenu()
-        app.telemetry.sessionStarted()
         synchronized(frameLock) { acceptingFrames = true }
         reader!!.setOnImageAvailableListener({ sourceReader -> onFrame(sourceReader) }, Handler(worker!!.looper))
         display = projection!!.createVirtualDisplay(
             "TranslateYourScreen", width, height, density,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader!!.surface, null, Handler(worker!!.looper)
         )
+        app.telemetry.sessionStarted()
         app.telemetry.update {
             copy(
                 capture = "Active · MediaProjection",
@@ -374,6 +385,7 @@ class ScreenTranslationService : Service() {
         root.addView(panel, LinearLayout.LayoutParams(dp(208), LinearLayout.LayoutParams.WRAP_CONTENT))
         toggle.setOnClickListener {
             translationEnabled = !translationEnabled
+            (application as TysApplication).telemetry.transitionSession(if (translationEnabled) SessionState.ACTIVE else SessionState.PAUSED)
             invalidateFrame()
             toggle.text = if (translationEnabled) "Pause translation" else "Resume translation"
         }
@@ -458,6 +470,7 @@ class ScreenTranslationService : Service() {
 
     private fun stopResources() {
         val app = application as? TysApplication
+        app?.telemetry?.transitionSession(SessionState.STOPPING)
         app?.telemetry?.sessionStopped()
         menuTicker?.let { mainHandler.removeCallbacks(it) }; menuTicker = null
         floatingMenu?.let { runCatching { windowManager?.removeView(it) } }; floatingMenu = null; menuParams = null

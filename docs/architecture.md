@@ -1,5 +1,7 @@
 # Architecture and decisions
 
+> Current design and limitations: see [continuous translation architecture](architecture/CONTINUOUS_TRANSLATION_ARCHITECTURE.md), [frame scheduling](architecture/FRAME_PROCESSING_AND_CHANGE_DETECTION.md), and [performance evidence](performance/PERFORMANCE_AND_PROFILING.md). The earlier design discussion below predates the newer session, retry and diagnostics changes.
+
 ## Selected end-to-end design
 
 | Pipeline concern | Implementation | Important boundary |
@@ -9,9 +11,9 @@
 | Text location and OCR | Bundled ML Kit Latin and Chinese text-recognition models on changed crops | Combined detect/recognize API; not a dedicated scene detector. OCR model precision/recall has not been measured here |
 | Layout | Keep ML Kit text blocks, lines and their bounding rectangles; translate each block as a contextual unit | Reading order follows ML Kit block ordering; no paragraph graph, polygon, rotation, foreground-color or semantic UI model |
 | Translation | Rust (`tys_core`) engine over ONNX Runtime loaded dynamically from the AAR's `libonnxruntime.so`: MarianMT int8 encoder/decoder beam search (HF-compatible: 6 beams, length penalty 1.0, no-repeat 3-grams) for `mt-zh-en`, plus the legacy causal-decoder + line-indexed WordPiece contract with greedy decoding for older packs | CPU execution only; NNAPI is not attempted (dynamic KV-cache shapes recompile per step and MatMulInteger coverage is driver-dependent). Kotlin owns pack discovery, fingerprint caching and telemetry; tokenizer, inference and decoding live in Rust |
-| Reconstruction | Per-block crop, line-box mask, Rust iterative local color diffusion; reject malformed or excessive masks | A lightweight low-texture fallback, not a general inpainting solution. Failure leaves original content visible |
+| Reconstruction | Per-block crop, line-box mask, Rust iterative local color diffusion; reject malformed or excessive masks | A lightweight low-texture fallback, not a general inpainting solution. Dense-mask failures use an approximate border-color fallback when possible; otherwise original content remains visible |
 | Composition | Kotlin `TYPE_APPLICATION_OVERLAY`, non-focusable and non-touchable; Android 12+ uses platform maximum obscuring opacity capped at 0.8 for touch pass-through; draws reconstructed image crop plus fitted text | It cannot rewrite the target application's framebuffer. Modern Android may leave original pixels faintly visible; successful source replacement is not absolute |
-| Packs | Explicit GitHub Releases discovery/download, SHA-256, strict root-entry allowlist, private staging, model-open check and same-volume activation swap | No production index or weights are provided. Interrupted downloads keep a resumable `.part` cache (byte-range resume, stale after 14 days); only fatal validation failures delete it |
+| Packs | Explicit GitHub Releases discovery/download, SHA-256, strict root-entry allowlist, private staging, model-open check and same-volume activation swap | A reference zh→en pack catalog is published; its weight provenance/license remains to be independently confirmed. Interrupted downloads keep a resumable `.part` cache (byte-range resume, stale after 14 days); only fatal validation failures delete it |
 | Diagnostics | Kotlin state flow, actual process PSS, per-operation elapsed times, frame/region counts, NNAPI feature/SoC report and real draw acceleration flag | CPU/GPU utilization, GPU identity, NPU identity and actual per-operator NNAPI execution are not measured |
 
 ## Technology reassessment

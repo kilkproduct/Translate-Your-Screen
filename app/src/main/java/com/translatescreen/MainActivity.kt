@@ -42,6 +42,7 @@ import androidx.core.content.ContextCompat
 import com.translatescreen.capture.ScreenTranslationService
 import com.translatescreen.packs.PackStatus
 import com.translatescreen.pipeline.DiagnosticsSnapshot
+import com.translatescreen.pipeline.SessionState
 import com.translatescreen.ui.DeveloperScreen
 import com.translatescreen.ui.HomeScreen
 import com.translatescreen.ui.PackScreen
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
             }
             ContextCompat.startForegroundService(this, service)
         } else {
+            (application as TysApplication).telemetry.transitionSession(SessionState.STOPPED)
             (application as TysApplication).telemetry.update {
                 copy(lastError = "Screen-capture consent was declined; translation did not start")
             }
@@ -96,6 +98,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestCaptureConsent() {
+        (application as TysApplication).telemetry.transitionSession(SessionState.REQUESTING_PERMISSION)
         (application as TysApplication).telemetry.update { copy(lastError = null) }
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projectionLauncher.launch(manager.createScreenCaptureIntent())
@@ -185,7 +188,7 @@ class MainActivity : ComponentActivity() {
                             diagnostics = diagnostics,
                             source = source,
                             target = target,
-                            active = diagnostics.capture.startsWith("Active"),
+                            active = diagnostics.sessionActive,
                             packInstalled = installedPacks?.any { it.source == source && it.target == target },
                             packsError = packError,
                             onPair = { selectedSource, selectedTarget ->

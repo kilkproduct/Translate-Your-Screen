@@ -90,7 +90,7 @@ This full-prefix greedy method can be slow for large vocabularies and sequences,
 
 ## Install/update/removal
 
-The app downloads only on an explicit user action, verifies archive SHA and length, extracts to an app-private staging directory, verifies paths, metadata and each model resource, opens the model, then renames the previous pack to a rollback directory and activates the stage. It restores the prior pack when activation fails. Removal is explicit. The partial `.part` archive is deleted on cancellation/failure; range-resume is not implemented.
+The app downloads only on an explicit user action, verifies archive SHA and length, extracts to an app-private staging directory, verifies paths, metadata and each model resource, opens the model, then renames the previous pack to a rollback directory and activates the stage. It restores the prior pack when activation fails. Removal is explicit. Interrupted downloads retain a resumable `.part` cache (subject to 14-day cleanup); invalid sizes or SHA-256 failures remove the partial file.
 
 ## MarianMT model archives (`tys-marian-mt-v1`)
 

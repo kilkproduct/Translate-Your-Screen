@@ -30,7 +30,10 @@ internal class FrameProcessor(
     private var previousFrame: ByteArray? = null
     private var previousWidth = 0
     private var previousHeight = 0
-    private val visible = linkedMapOf<String, TranslationLayer>()
+    private val visible = linkedMapOf<Long, TranslationLayer>()
+    private val regionTracker = TextRegionTracker()
+    // Bounded retry regions contain geometry only, never OCR text or bitmaps.
+    private val pendingRegions = ArrayList<Rect>()
     private val translationCache = object : LinkedHashMap<String, String>(128, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 256
     }
@@ -46,26 +49,34 @@ internal class FrameProcessor(
         telemetry.beginStep(DiagnosticStep.CHANGE_DETECTION)
         val dirtyStart = System.nanoTime()
         val old = previousFrame
-        val dirty = if (old == null || previousWidth != width || previousHeight != height) {
+        val changed = if (old == null || previousWidth != width || previousHeight != height) {
+            pendingRegions.clear()
             listOf(Rect(0, 0, width, height))
         } else {
             detectChangedRegions(current, old, width, height)
         }
+        val dirty = changed + pendingRegions.toList()
+        pendingRegions.clear()
         previousFrame = current; previousWidth = width; previousHeight = height
         telemetry.endStep()
         telemetry.stage("changeDetection", elapsedMs(dirtyStart))
         telemetry.update { copy(changeDetection = "Active; ${dirty.size} changed regions") }
         if (dirty.isEmpty()) { telemetry.onFrameProcessed(); telemetry.update { copy(endToEndMs = elapsedMs(started)) }; return }
+        // Remove genuinely changed content immediately, before OCR or a slow
+        // inference. Retry-only crops must not erase already published neighbours.
+        val stale = visible.filterValues { layer -> changed.any { Rect.intersects(layer.bounds, it) } }.keys.toList()
+        stale.forEach { visible.remove(it) }
+        if (stale.isNotEmpty()) publish(visible.values.toList(), generation)
         val roi = normalizeRegions(dirty, width, height)
         telemetry.update { copy(textDetection = "Processing ${roi.size} changed areas", recognition = "Running on-device ML Kit") }
         var recognitionNanos = 0L
         var translationNanos = 0L
         var reconstructionNanos = 0L
+        regionTracker.beginFrame()
         val replacements = mutableListOf<TranslationLayer>()
+        var inferenceStarted = false
         for (area in roi) {
             coroutineContext.ensureActive()
-            val stale = visible.filterValues { Rect.intersects(it.bounds, area) }.keys.toList()
-            stale.forEach { visible.remove(it) }
             val crop = Bitmap.createBitmap(frame, area.left, area.top, area.width(), area.height())
             try {
                 telemetry.beginStep(DiagnosticStep.OCR)
@@ -93,11 +104,24 @@ internal class FrameProcessor(
                     if (source == "zh" && !block.text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }) continue
                     val key = "$source\u0000$target\u0000${block.text.trim()}"
                     val cachedTranslation = translationCache[key]
+                    if (cachedTranslation == null && inferenceStarted) {
+                        // Retry using a fresh frame, so one slow model call cannot
+                        // force every remaining region to wait in the same frame.
+                        if (pendingRegions.size < 64) pendingRegions.add(Rect(global))
+                        else { pendingRegions.clear(); pendingRegions.add(Rect(0, 0, width, height)) }
+                        telemetry.update { copy(deferredBlocks = deferredBlocks + 1) }
+                        continue
+                    }
+                    telemetry.update {
+                        if (cachedTranslation != null) copy(cacheHits = cacheHits + 1)
+                        else copy(cacheMisses = cacheMisses + 1)
+                    }
                     val translated = if (cachedTranslation != null) cachedTranslation else {
+                        inferenceStarted = true
                         telemetry.beginStep(DiagnosticStep.TRANSLATION)
                         val translationStart = System.nanoTime()
                         telemetry.update { copy(translation = "Running local inference") }
-                        try { translator.translate(source, target, block.text.trim()) { coroutineContext.ensureActive() }.also { translationCache[key] = it; telemetry.endStep() } }
+                        try { translator.translate(source, target, block.text.trim()) { coroutineContext.ensureActive() }.also { if (it.isNotBlank()) translationCache[key] = it; telemetry.endStep() } }
                         catch (error: kotlinx.coroutines.CancellationException) { telemetry.endStep(false, error); throw error }
                         catch (error: Exception) {
                             telemetry.endStep(false, error)
@@ -134,7 +158,11 @@ internal class FrameProcessor(
                     }
                     val (clean, imageBounds) = reconstructed
                     val layer = TranslationLayer(imageBounds, global, clean, translated)
-                    visible["${global.left}:${global.top}:${global.right}:${global.bottom}:$key"] = layer
+                    // A retry crop can contain an already translated neighbour.
+                    // Replace its layer rather than accumulating duplicates.
+                    visible.filterValues { Rect.intersects(it.bounds, global) }.keys.toList().forEach { visible.remove(it) }
+                    val regionId = regionTracker.identify(key, RegionBounds(global.left, global.top, global.right, global.bottom), visible.keys)
+                    visible[regionId] = layer
                     replacements += layer
                     // Publish each completed region immediately. Waiting for every
                     // block in a frame can leave the screen blank for minutes on
@@ -245,12 +273,14 @@ internal class FrameProcessor(
 
     fun invalidate() {
         visible.clear()
+        regionTracker.clear()
+        pendingRegions.clear()
         previousFrame = null
         previousWidth = 0; previousHeight = 0
     }
 
     override fun close() {
         latin.close(); chinese.close()
-        visible.clear(); previousFrame = null; translationCache.clear()
+        visible.clear(); regionTracker.clear(); pendingRegions.clear(); previousFrame = null; translationCache.clear()
     }
 }
